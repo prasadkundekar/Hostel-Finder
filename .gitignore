@@ -6,3 +6,7 @@ build/
 uploads/*
 !uploads/.gitkeep
 *.log
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
