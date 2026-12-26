@@ -2,12 +2,14 @@ import http from 'http';
 import env from './config/env.js';
 import connectDB, { closeDB, mongoServer } from './config/db.js';
 import { seedDatabase } from './services/seedService.js';
+import { expireAbandonedPendingBookings } from './services/bookingService.js';
 import { verifyEmailTransport } from './services/emailService.js';
 import { initSocketServer, closeSocketServer } from './utils/socket.js';
 import logger from './utils/logger.js';
 import app from './app.js';
 
 let server;
+let bookingExpiryTimer;
 let isShuttingDown = false;
 
 const shutdown = async (signal, exitCode = 0) => {
@@ -23,6 +25,10 @@ const shutdown = async (signal, exitCode = 0) => {
   forceExitTimer.unref();
 
   try {
+    if (bookingExpiryTimer) {
+      clearInterval(bookingExpiryTimer);
+      bookingExpiryTimer = null;
+    }
     await closeSocketServer();
     if (server) {
       await new Promise((resolve) => server.close(resolve));
@@ -74,6 +80,20 @@ const startServer = async () => {
     });
 
     await verifyEmailTransport();
+
+    const EXPIRY_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
+    bookingExpiryTimer = setInterval(() => {
+      expireAbandonedPendingBookings()
+        .then((res) => {
+          if (res.expiredCount > 0) {
+            logger.info('Expired abandoned pending bookings', res);
+          }
+        })
+        .catch((err) => {
+          logger.warn('Pending booking expiration sweep failed', { error: err.message });
+        });
+    }, EXPIRY_SWEEP_INTERVAL_MS);
+    bookingExpiryTimer.unref();
   } catch (error) {
     logger.error('Failed to start server', { error: error.message });
     process.exit(1);

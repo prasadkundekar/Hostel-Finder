@@ -81,7 +81,7 @@ const Navbar = () => {
     return () => {
       active = false;
     };
-  }, [user, location.pathname]);
+  }, [user]);
 
   useEffect(() => {
     if (!user) return;

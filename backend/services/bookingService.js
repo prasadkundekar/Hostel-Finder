@@ -2,6 +2,7 @@ import Booking from '../models/Booking.js';
 import BookingAudit from '../models/BookingAudit.js';
 import Hostel from '../models/Hostel.js';
 import Notification from '../models/Notification.js';
+import env from '../config/env.js';
 import ApiError from '../utils/apiError.js';
 import { runWithOptionalTransaction } from '../utils/transaction.js';
 import { refundPaymentForBooking } from './paymentService.js';
@@ -619,4 +620,111 @@ export const getBookingStats = async () => {
     totalRevenue: totalRevenue[0]?.total || 0,
     monthlyRevenue,
   };
+};
+
+export const expireAbandonedPendingBookings = async ({
+  maxAgeMinutes = env.pendingBookingTtlMinutes,
+  now = new Date(),
+} = {}) => {
+  const safeMinutes = Math.max(1, Number(maxAgeMinutes) || 30);
+  const cutoff = new Date(now.getTime() - safeMinutes * 60 * 1000);
+
+  const staleCandidates = await Booking.find({
+    status: { $in: ['pending', 'confirmed'] },
+    paymentStatus: { $in: ['pending', 'failed'] },
+    inventoryRestored: false,
+    createdAt: { $lte: cutoff },
+  })
+    .select('_id status')
+    .limit(100)
+    .lean();
+
+  const expiredIds = [];
+
+  for (const candidate of staleCandidates) {
+    const expiredBooking = await runWithOptionalTransaction(async (session) => {
+      const claimed = await Booking.findOneAndUpdate(
+        {
+          _id: candidate._id,
+          status: { $in: ['pending', 'confirmed'] },
+          paymentStatus: { $in: ['pending', 'failed'] },
+          inventoryRestored: false,
+        },
+        {
+          $set: {
+            status: 'cancelled',
+            cancelledAt: now,
+            cancellationReason: 'Payment window expired automatically',
+            inventoryRestored: true,
+          },
+        },
+        { new: true, ...(session ? { session } : {}) }
+      );
+
+      if (!claimed) {
+        return null;
+      }
+
+      await restoreRoomInventory({
+        hostelId: claimed.hostel,
+        roomType: claimed.roomType,
+        guests: claimed.guests,
+        session,
+      });
+
+      const previousStatus = candidate.status || 'confirmed';
+
+      await recordAudit(
+        {
+          booking: claimed._id,
+          actor: null,
+          actorRole: 'system',
+          action: 'booking_cancelled',
+          previousStatus,
+          newStatus: 'cancelled',
+          metadata: { reason: 'pending_ttl_expired', maxAgeMinutes: safeMinutes },
+        },
+        session
+      );
+
+      await recordAudit(
+        {
+          booking: claimed._id,
+          actor: null,
+          actorRole: 'system',
+          action: 'inventory_restored',
+          previousStatus,
+          newStatus: 'cancelled',
+          metadata: {
+            hostelId: claimed.hostel.toString(),
+            roomType: claimed.roomType,
+            deltaRooms: 1,
+            deltaBeds: -claimed.guests,
+          },
+        },
+        session
+      );
+
+      await Notification.create(
+        [
+          {
+            user: claimed.user,
+            type: 'booking_cancelled',
+            title: 'Booking Hold Expired',
+            message: `Your unpaid booking (${claimed.bookingReference || claimed._id}) expired automatically and the room hold was released.`,
+            data: { bookingId: claimed._id, hostelId: claimed.hostel },
+          },
+        ],
+        session ? { session } : {}
+      );
+
+      return claimed;
+    });
+
+    if (expiredBooking) {
+      expiredIds.push(expiredBooking._id.toString());
+    }
+  }
+
+  return { expiredCount: expiredIds.length, expiredIds };
 };

@@ -79,43 +79,52 @@ const OwnerRoute = ({ children }) => {
   return canAccess ? children : <Navigate to="/dashboard" />;
 };
 
-const AppLayout = ({ children, hideNav, hideFooter }) => (
-  <>
-    {!hideNav && <Navbar />}
-    {children}
-    {!hideFooter && <Footer />}
-  </>
-);
+const AUTH_CHROME_HIDDEN_PATHS = new Set([
+  '/login',
+  '/signup',
+  '/forgot-password',
+  '/reset-password',
+  '/verify-email',
+]);
+
+const HIDE_FOOTER_PREFIXES = ['/dashboard', '/profile', '/bookings', '/owner', '/admin'];
 
 const AppRoutes = () => {
   const location = useLocation();
+  const hideChrome = AUTH_CHROME_HIDDEN_PATHS.has(location.pathname);
+  const hideFooter =
+    hideChrome || HIDE_FOOTER_PREFIXES.some((prefix) => location.pathname.startsWith(prefix));
 
   return (
-    <Suspense fallback={<RouteLoader />}>
-      <AnimatePresence mode="wait">
-        <Routes location={location} key={location.pathname}>
-          <Route path="/" element={<AppLayout><PageTransition><Home /></PageTransition></AppLayout>} />
-          <Route path="/login" element={<PageTransition><Login /></PageTransition>} />
-          <Route path="/signup" element={<PageTransition><Signup /></PageTransition>} />
-          <Route path="/forgot-password" element={<PageTransition><ForgotPassword /></PageTransition>} />
-          <Route path="/reset-password" element={<PageTransition><ResetPassword /></PageTransition>} />
-          <Route path="/verify-email" element={<PageTransition><VerifyEmail /></PageTransition>} />
-          <Route path="/search" element={<AppLayout><PageTransition><SearchResults /></PageTransition></AppLayout>} />
-          <Route path="/hostel/:id" element={<AppLayout><PageTransition><HostelDetails /></PageTransition></AppLayout>} />
-          <Route path="/compare" element={<AppLayout><PageTransition><Compare /></PageTransition></AppLayout>} />
-          <Route path="/book/:id" element={<ProtectedRoute><AppLayout><PageTransition><Booking /></PageTransition></AppLayout></ProtectedRoute>} />
-          <Route path="/dashboard" element={<ProtectedRoute><AppLayout hideFooter><PageTransition><Dashboard /></PageTransition></AppLayout></ProtectedRoute>} />
-          <Route path="/profile" element={<ProtectedRoute><AppLayout hideFooter><PageTransition><Profile /></PageTransition></AppLayout></ProtectedRoute>} />
-          <Route path="/favorites" element={<ProtectedRoute><AppLayout><PageTransition><Favorites /></PageTransition></AppLayout></ProtectedRoute>} />
-          <Route path="/bookings" element={<ProtectedRoute><AppLayout hideFooter><PageTransition><BookingHistory /></PageTransition></AppLayout></ProtectedRoute>} />
-          <Route path="/owner" element={<OwnerRoute><AppLayout hideFooter><PageTransition><OwnerDashboard /></PageTransition></AppLayout></OwnerRoute>} />
-          <Route path="/owner/*" element={<OwnerRoute><AppLayout hideFooter><PageTransition><OwnerDashboard /></PageTransition></AppLayout></OwnerRoute>} />
-          <Route path="/admin" element={<AdminRoute><AppLayout hideFooter><PageTransition><AdminDashboard /></PageTransition></AppLayout></AdminRoute>} />
-          <Route path="/admin/*" element={<AdminRoute><AppLayout hideFooter><PageTransition><AdminDashboard /></PageTransition></AppLayout></AdminRoute>} />
-          <Route path="*" element={<AppLayout><PageTransition><NotFound /></PageTransition></AppLayout>} />
-        </Routes>
-      </AnimatePresence>
-    </Suspense>
+    <>
+      {!hideChrome && <Navbar />}
+      <Suspense fallback={<RouteLoader />}>
+        <AnimatePresence mode="wait">
+          <Routes location={location} key={location.pathname}>
+            <Route path="/" element={<PageTransition><Home /></PageTransition>} />
+            <Route path="/login" element={<PageTransition><Login /></PageTransition>} />
+            <Route path="/signup" element={<PageTransition><Signup /></PageTransition>} />
+            <Route path="/forgot-password" element={<PageTransition><ForgotPassword /></PageTransition>} />
+            <Route path="/reset-password" element={<PageTransition><ResetPassword /></PageTransition>} />
+            <Route path="/verify-email" element={<PageTransition><VerifyEmail /></PageTransition>} />
+            <Route path="/search" element={<PageTransition><SearchResults /></PageTransition>} />
+            <Route path="/hostel/:id" element={<PageTransition><HostelDetails /></PageTransition>} />
+            <Route path="/compare" element={<PageTransition><Compare /></PageTransition>} />
+            <Route path="/book/:id" element={<ProtectedRoute><PageTransition><Booking /></PageTransition></ProtectedRoute>} />
+            <Route path="/dashboard" element={<ProtectedRoute><PageTransition><Dashboard /></PageTransition></ProtectedRoute>} />
+            <Route path="/profile" element={<ProtectedRoute><PageTransition><Profile /></PageTransition></ProtectedRoute>} />
+            <Route path="/favorites" element={<ProtectedRoute><PageTransition><Favorites /></PageTransition></ProtectedRoute>} />
+            <Route path="/bookings" element={<ProtectedRoute><PageTransition><BookingHistory /></PageTransition></ProtectedRoute>} />
+            <Route path="/owner" element={<OwnerRoute><PageTransition><OwnerDashboard /></PageTransition></OwnerRoute>} />
+            <Route path="/owner/*" element={<OwnerRoute><PageTransition><OwnerDashboard /></PageTransition></OwnerRoute>} />
+            <Route path="/admin" element={<AdminRoute><PageTransition><AdminDashboard /></PageTransition></AdminRoute>} />
+            <Route path="/admin/*" element={<AdminRoute><PageTransition><AdminDashboard /></PageTransition></AdminRoute>} />
+            <Route path="*" element={<PageTransition><NotFound /></PageTransition>} />
+          </Routes>
+        </AnimatePresence>
+      </Suspense>
+      {!hideFooter && <Footer />}
+    </>
   );
 };
 

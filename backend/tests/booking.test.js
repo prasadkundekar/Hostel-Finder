@@ -300,4 +300,51 @@ describe('Phase 4 — Production-Minded Booking Engine', () => {
     const finalHostel = await Hostel.findById(hostel._id);
     expect(finalHostel.roomTypes.find((r) => r.type === 'single').available).toBe(startAvailable);
   });
+
+  it('expires abandoned unpaid pending bookings idempotently and restores room inventory', async () => {
+    const { expireAbandonedPendingBookings } = await import('../services/bookingService.js');
+    const Booking = (await import('../models/Booking.js')).default;
+    const { token: studentToken } = await loginUser('priya@test.com');
+    const hostel = await Hostel.findOne({ name: 'Sunrise Student Living' });
+    const startAvailable = hostel.roomTypes.find((r) => r.type === 'single').available;
+
+    const createRes = await request(app)
+      .post('/api/bookings')
+      .set('Authorization', `Bearer ${studentToken}`)
+      .send({
+        hostelId: hostel._id.toString(),
+        roomType: 'single',
+        checkIn: futureDate(18),
+        checkOut: futureDate(48),
+        guests: 1,
+      });
+    expect(createRes.status).toBe(201);
+    const bookingId = createRes.body.booking._id;
+
+    // Room inventory is held while payment is pending
+    const heldHostel = await Hostel.findById(hostel._id);
+    expect(heldHostel.roomTypes.find((r) => r.type === 'single').available).toBe(startAvailable - 1);
+
+    // Advance clock 45 minutes ahead (past 30-minute pending booking TTL)
+    const futureNow = new Date(Date.now() + 45 * 60 * 1000);
+
+    const [sweepA, sweepB] = await Promise.all([
+      expireAbandonedPendingBookings({ maxAgeMinutes: 30, now: futureNow }),
+      expireAbandonedPendingBookings({ maxAgeMinutes: 30, now: futureNow }),
+    ]);
+
+    const allExpiredIds = [...sweepA.expiredIds, ...sweepB.expiredIds];
+    expect(allExpiredIds).toContain(bookingId);
+    expect(new Set(allExpiredIds).size).toBe(sweepA.expiredCount + sweepB.expiredCount);
+
+    const repeatSweep = await expireAbandonedPendingBookings({ maxAgeMinutes: 30, now: futureNow });
+    expect(repeatSweep.expiredCount).toBe(0);
+
+    const expiredBooking = await Booking.findById(bookingId);
+    expect(expiredBooking.status).toBe('cancelled');
+    expect(expiredBooking.inventoryRestored).toBe(true);
+
+    const restoredHostel = await Hostel.findById(hostel._id);
+    expect(restoredHostel.roomTypes.find((r) => r.type === 'single').available).toBe(startAvailable);
+  });
 });

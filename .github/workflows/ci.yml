@@ -34,6 +34,9 @@ jobs:
       - name: Verify backend syntax
         run: find config controllers docs middleware models routes services utils validators -name '*.js' -exec node --check {} + && node --check app.js && node --check server.js
 
+      - name: Run backend ESLint
+        run: npm run lint
+
       - name: Run backend test suite
         env:
           NODE_ENV: test

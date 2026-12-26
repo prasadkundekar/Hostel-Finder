@@ -1,3 +1,5 @@
+import { API_ORIGIN } from '../services/api';
+
 // Curated local SVG fallback so broken external images never render broken icons
 export const HOSTEL_FALLBACK_IMAGE =
   "data:image/svg+xml;utf8," +
@@ -48,6 +50,9 @@ const optimizeImageUrl = (url, width = 800) => {
 
 export const resolveHostelImage = (url, { width = 800 } = {}) => {
   if (!url) return HOSTEL_FALLBACK_IMAGE;
+  if (typeof url === 'string' && url.startsWith('/uploads/') && API_ORIGIN) {
+    return `${API_ORIGIN}${url}`;
+  }
   for (const [brokenKey, replacement] of Object.entries(BROKEN_IMAGE_REPLACEMENTS)) {
     if (url.includes(brokenKey)) return optimizeImageUrl(replacement, width);
   }

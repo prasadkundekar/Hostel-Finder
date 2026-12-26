@@ -102,6 +102,12 @@ const validateEnv = () => {
   const allowInMemoryDb = nodeEnv === 'production'
     ? false
     : parseBoolean(process.env.ALLOW_IN_MEMORY_DB, true);
+  const pendingBookingTtlMinutes = parseInteger(
+    process.env.PENDING_BOOKING_TTL_MINUTES,
+    30,
+    'PENDING_BOOKING_TTL_MINUTES',
+    { min: 1, max: 1440 }
+  );
 
   const smtpHost = process.env.SMTP_HOST?.trim() || '';
   const smtpPort = parseInteger(process.env.SMTP_PORT, 587, 'SMTP_PORT', { min: 1, max: 65535 });
@@ -139,6 +145,7 @@ const validateEnv = () => {
     clientUrl,
     cookieSameSite,
     allowInMemoryDb,
+    pendingBookingTtlMinutes,
     smtp: Object.freeze({
       enabled: Boolean(smtpHost),
       host: smtpHost,
