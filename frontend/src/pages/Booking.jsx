@@ -19,9 +19,19 @@ const Booking = () => {
   const [currentStep, setCurrentStep] = useState(0);
   const [agreed, setAgreed] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [idempotencyKey, setIdempotencyKey] = useState(() =>
+    typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : String(Date.now())
+  );
 
   const roomType = searchParams.get('room') || 'double';
   const [form, setForm] = useState({ checkIn: '', checkOut: '', guests: 1, specialRequests: '' });
+
+  const updateForm = (patch) => {
+    setForm((prev) => ({ ...prev, ...patch }));
+    if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+      setIdempotencyKey(crypto.randomUUID());
+    }
+  };
 
   useEffect(() => {
     hostelService
@@ -55,12 +65,19 @@ const Booking = () => {
     }
     const now = new Date();
     now.setHours(0, 0, 0, 0);
-    if (new Date(form.checkIn) < now) {
+    const checkInDate = new Date(form.checkIn);
+    const checkOutDate = new Date(form.checkOut);
+    if (checkInDate < now) {
       setErrorMsg('Check-in date cannot be in the past.');
       return false;
     }
-    if (new Date(form.checkOut) <= new Date(form.checkIn)) {
+    if (checkOutDate <= checkInDate) {
       setErrorMsg('Check-out date must be after check-in date.');
+      return false;
+    }
+    const durationDays = Math.ceil((checkOutDate - checkInDate) / (1000 * 60 * 60 * 24));
+    if (durationDays > 365) {
+      setErrorMsg('Maximum stay duration per booking is 365 days.');
       return false;
     }
     return true;
@@ -79,7 +96,7 @@ const Booking = () => {
     setErrorMsg('');
     setSubmitting(true);
     try {
-      await bookingService.create({ hostelId: id, roomType, ...form });
+      await bookingService.create({ hostelId: id, roomType, ...form }, idempotencyKey);
       toast.success('Booking confirmed!');
       navigate('/bookings');
     } catch (err) {
@@ -181,14 +198,14 @@ const Booking = () => {
                     type="date"
                     required
                     value={form.checkIn}
-                    onChange={(e) => setForm({ ...form, checkIn: e.target.value })}
+                    onChange={(e) => updateForm({ checkIn: e.target.value })}
                   />
                   <Input
                     label="Check-out Date"
                     type="date"
                     required
                     value={form.checkOut}
-                    onChange={(e) => setForm({ ...form, checkOut: e.target.value })}
+                    onChange={(e) => updateForm({ checkOut: e.target.value })}
                   />
                 </div>
 
@@ -202,7 +219,7 @@ const Booking = () => {
                   <select
                     id="booking-guests"
                     value={form.guests}
-                    onChange={(e) => setForm({ ...form, guests: Number(e.target.value) })}
+                    onChange={(e) => updateForm({ guests: Number(e.target.value) })}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-surface-300 dark:border-surface-700 bg-white dark:bg-surface-900 text-sm text-surface-900 dark:text-white focus:border-primary-600 focus:outline-none"
                   >
                     {Array.from({ length: maxGuests }, (_, idx) => idx + 1).map((n) => (
@@ -322,7 +339,7 @@ const Booking = () => {
                 </div>
               </div>
               <Alert variant="info">
-                Payment gateway integration is scheduled for a future phase; bookings currently confirm directly against live room inventory.
+                Final total is computed and verified on the server from live room rates. Payment status starts as pending until verified payment confirmation in Phase 5.
               </Alert>
             </Card>
           </div>

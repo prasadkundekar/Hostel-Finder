@@ -51,10 +51,17 @@ const BookingHistory = () => {
     if (!cancelTarget) return;
     setCancelling(true);
     try {
-      await bookingService.cancel(cancelTarget._id);
+      const { data } = await bookingService.cancel(cancelTarget._id);
+      const updated = data?.booking;
       setBookings((prev) =>
         prev.map((b) =>
-          b._id === cancelTarget._id ? { ...b, status: 'cancelled', paymentStatus: 'refunded' } : b
+          b._id === cancelTarget._id
+            ? {
+                ...b,
+                status: updated?.status || 'cancelled',
+                paymentStatus: updated?.paymentStatus || b.paymentStatus,
+              }
+            : b
         )
       );
       toast.success('Booking cancelled and room inventory restored');
@@ -167,7 +174,15 @@ const BookingHistory = () => {
                         >
                           {b.hostel?.name || 'Hostel'}
                         </Link>
-                        <p className="text-xs text-surface-500 mt-0.5">{b.hostel?.address?.city}</p>
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-surface-500 mt-0.5">
+                          <span>{b.hostel?.address?.city}</span>
+                          {b.bookingReference && (
+                            <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-300">
+                              {b.bookingReference}
+                            </span>
+                          )}
+                          <span className="capitalize">· Payment: {b.paymentStatus || 'pending'}</span>
+                        </div>
                       </div>
                       <Badge variant={statusVariants[b.status] || 'secondary'} className="capitalize shrink-0">
                         {b.status}

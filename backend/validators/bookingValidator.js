@@ -6,12 +6,37 @@ export const createBookingValidator = [
   body('checkIn').isISO8601().withMessage('Valid check-in date is required'),
   body('checkOut').isISO8601().withMessage('Valid check-out date is required'),
   body('guests').optional().isInt({ min: 1, max: 10 }).withMessage('Guests must be between 1 and 10').toInt(),
-  body('specialRequests').optional({ values: 'falsy' }).trim().isLength({ max: 500 }).withMessage('Special requests cannot exceed 500 characters'),
+  body('specialRequests')
+    .optional({ values: 'falsy' })
+    .trim()
+    .isLength({ max: 500 })
+    .withMessage('Special requests cannot exceed 500 characters'),
+];
+
+export const cancelBookingValidator = [
+  body('reason')
+    .optional({ values: 'falsy' })
+    .trim()
+    .isLength({ max: 300 })
+    .withMessage('Cancellation reason cannot exceed 300 characters'),
+];
+
+export const updateBookingStatusValidator = [
+  body('status')
+    .isIn(['confirmed', 'completed', 'cancelled'])
+    .withMessage('Status must be confirmed, completed, or cancelled'),
+  body('reason')
+    .optional({ values: 'falsy' })
+    .trim()
+    .isLength({ max: 300 })
+    .withMessage('Reason cannot exceed 300 characters'),
 ];
 
 export const adminBookingsQueryValidator = [
   query('page').optional().isInt({ min: 1, max: 1000 }).withMessage('page must be between 1 and 1000').toInt(),
   query('limit').optional().isInt({ min: 1, max: 100 }).withMessage('limit must be between 1 and 100').toInt(),
-  query('status').optional({ values: 'falsy' }).isIn(['pending', 'confirmed', 'cancelled', 'completed']).withMessage('Invalid status'),
+  query('status')
+    .optional({ values: 'falsy' })
+    .isIn(['pending', 'confirmed', 'cancelled', 'completed'])
+    .withMessage('Invalid status'),
 ];
-

@@ -3,9 +3,14 @@ import { sendSuccess } from '../utils/apiResponse.js';
 
 export const createBooking = async (req, res, next) => {
   try {
-    const booking = await bookingService.createBooking(req.user._id, req.body);
+    const idempotencyKey = req.get('Idempotency-Key') || req.body.idempotencyKey;
+    const { booking, idempotentReplay } = await bookingService.createBooking(req.user._id, {
+      ...req.body,
+      idempotencyKey,
+      userRole: req.user.role,
+    });
     return sendSuccess(res, {
-      statusCode: 201,
+      statusCode: idempotentReplay ? 200 : 201,
       message: 'Booking confirmed',
       data: { booking },
     });
@@ -25,8 +30,8 @@ export const getMyBookings = async (req, res, next) => {
 
 export const getBooking = async (req, res, next) => {
   try {
-    const booking = await bookingService.getBookingById(req.user, req.params.id);
-    return sendSuccess(res, { data: { booking } });
+    const { booking, auditLogs } = await bookingService.getBookingById(req.user, req.params.id);
+    return sendSuccess(res, { data: { booking, auditLogs } });
   } catch (error) {
     return next(error);
   }
@@ -34,9 +39,21 @@ export const getBooking = async (req, res, next) => {
 
 export const cancelBooking = async (req, res, next) => {
   try {
-    const booking = await bookingService.cancelBooking(req.user, req.params.id);
+    const booking = await bookingService.cancelBooking(req.user, req.params.id, req.body?.reason);
     return sendSuccess(res, {
       message: 'Booking cancelled successfully',
+      data: { booking },
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const updateBookingStatus = async (req, res, next) => {
+  try {
+    const booking = await bookingService.updateBookingStatus(req.user, req.params.id, req.body);
+    return sendSuccess(res, {
+      message: `Booking marked as ${booking.status}`,
       data: { booking },
     });
   } catch (error) {

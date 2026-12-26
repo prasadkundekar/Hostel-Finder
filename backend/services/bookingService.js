@@ -1,23 +1,116 @@
 import Booking from '../models/Booking.js';
+import BookingAudit from '../models/BookingAudit.js';
 import Hostel from '../models/Hostel.js';
 import Notification from '../models/Notification.js';
 import ApiError from '../utils/apiError.js';
+import { runWithOptionalTransaction } from '../utils/transaction.js';
 
-export const createBooking = async (userId, { hostelId, roomType, checkIn, checkOut, guests = 1, specialRequests }) => {
-  const checkInDate = new Date(checkIn);
-  const checkOutDate = new Date(checkOut);
+const MS_PER_DAY = 1000 * 60 * 60 * 24;
+const MAX_STAY_DAYS = 365;
+const MAX_ADVANCE_DAYS = 365;
 
-  if (Number.isNaN(checkInDate.getTime()) || Number.isNaN(checkOutDate.getTime())) {
+export const VALID_BOOKING_TRANSITIONS = Object.freeze({
+  pending: ['confirmed', 'cancelled'],
+  confirmed: ['completed', 'cancelled'],
+  cancelled: [],
+  completed: [],
+});
+
+let bookingIndexesReadyPromise = null;
+const ensureBookingIndexes = async () => {
+  if (!bookingIndexesReadyPromise) {
+    bookingIndexesReadyPromise = Booking.init().catch((err) => {
+      bookingIndexesReadyPromise = null;
+      throw err;
+    });
+  }
+  return bookingIndexesReadyPromise;
+};
+
+const normalizeUtcDate = (raw) => {
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return new Date(Date.UTC(parsed.getUTCFullYear(), parsed.getUTCMonth(), parsed.getUTCDate()));
+};
+
+const getUtcToday = () => {
+  const now = new Date();
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+};
+
+export const calculateBookingPricing = ({ roomPrice, checkInDate, checkOutDate }) => {
+  const durationDays = Math.round((checkOutDate - checkInDate) / MS_PER_DAY);
+  if (durationDays < 1) {
+    throw new ApiError(400, 'Check-out date must be after check-in date');
+  }
+  if (durationDays > MAX_STAY_DAYS) {
+    throw new ApiError(400, `Stay duration cannot exceed ${MAX_STAY_DAYS} days per booking`);
+  }
+
+  const monthlyRate = Number(roomPrice);
+  const months = Math.max(1, Math.ceil(durationDays / 30));
+  const totalPrice = monthlyRate * months;
+
+  return {
+    monthlyRate,
+    months,
+    durationDays,
+    totalPrice,
+  };
+};
+
+const recordAudit = async (entry, session = null) => {
+  const [created] = await BookingAudit.create([entry], session ? { session } : {});
+  return created;
+};
+
+const restoreRoomInventory = async ({ hostelId, roomType, guests, session = null }) => {
+  await Hostel.findOneAndUpdate(
+    { _id: hostelId, 'roomTypes.type': roomType },
+    {
+      $inc: {
+        'roomTypes.$.available': 1,
+        occupiedBeds: -guests,
+      },
+    },
+    session ? { session } : {}
+  );
+  await Hostel.updateOne(
+    { _id: hostelId, occupiedBeds: { $lt: 0 } },
+    { $set: { occupiedBeds: 0 } },
+    session ? { session } : {}
+  );
+};
+
+export const createBooking = async (
+  userId,
+  { hostelId, roomType, checkIn, checkOut, guests = 1, specialRequests, idempotencyKey, userRole = 'student' }
+) => {
+  await ensureBookingIndexes();
+
+  const checkInDate = normalizeUtcDate(checkIn);
+  const checkOutDate = normalizeUtcDate(checkOut);
+  if (!checkInDate || !checkOutDate) {
     throw new ApiError(400, 'Invalid check-in or check-out date');
   }
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  const today = getUtcToday();
   if (checkInDate < today) {
     throw new ApiError(400, 'Check-in date cannot be in the past');
   }
-  if (checkOutDate <= checkInDate) {
-    throw new ApiError(400, 'Check-out date must be after check-in date');
+  const maxCheckIn = new Date(today.getTime() + MAX_ADVANCE_DAYS * MS_PER_DAY);
+  if (checkInDate > maxCheckIn) {
+    throw new ApiError(400, `Check-in date cannot be more than ${MAX_ADVANCE_DAYS} days in advance`);
+  }
+
+  const normalizedKey = idempotencyKey ? String(idempotencyKey).trim().slice(0, 128) : undefined;
+  if (normalizedKey) {
+    const existingByKey = await Booking.findOne({ user: userId, idempotencyKey: normalizedKey })
+      .populate('hostel', 'name images address')
+      .populate('user', 'name email');
+    if (existingByKey) {
+      return { booking: existingByKey, idempotentReplay: true };
+    }
   }
 
   const hostel = await Hostel.findById(hostelId);
@@ -26,6 +119,9 @@ export const createBooking = async (userId, { hostelId, roomType, checkIn, check
   }
   if (hostel.status !== 'active') {
     throw new ApiError(400, 'This hostel is not currently accepting bookings');
+  }
+  if (hostel.owner?.toString() === userId.toString()) {
+    throw new ApiError(403, 'Property owners cannot create a booking at their own hostel');
   }
 
   const room = hostel.roomTypes.find((r) => r.type === roomType);
@@ -36,68 +132,153 @@ export const createBooking = async (userId, { hostelId, roomType, checkIn, check
     throw new ApiError(400, `Guests for ${roomType} room must be between 1 and ${room.capacity}`);
   }
 
-  const months = Math.max(1, Math.ceil((checkOutDate - checkInDate) / (1000 * 60 * 60 * 24 * 30)));
-  const totalPrice = room.price * months;
-
-  // Atomically reserve one room if available >= 1
-  const updatedHostel = await Hostel.findOneAndUpdate(
-    {
-      _id: hostelId,
-      status: 'active',
-      roomTypes: { $elemMatch: { type: roomType, available: { $gte: 1 } } },
-    },
-    {
-      $inc: {
-        'roomTypes.$.available': -1,
-        occupiedBeds: guests,
-      },
-    },
-    { new: true }
-  );
-
-  if (!updatedHostel) {
-    throw new ApiError(400, 'No rooms available for this type');
-  }
-
-  let booking;
-  try {
-    booking = await Booking.create({
-      user: userId,
-      hostel: hostelId,
-      roomType,
-      checkIn: checkInDate,
-      checkOut: checkOutDate,
-      guests,
-      totalPrice,
-      specialRequests,
-      status: 'confirmed',
-      paymentStatus: 'paid',
-    });
-  } catch (err) {
-    // Roll back room inventory if booking creation fails
-    await Hostel.findOneAndUpdate(
-      { _id: hostelId, 'roomTypes.type': roomType },
-      {
-        $inc: {
-          'roomTypes.$.available': 1,
-          occupiedBeds: -guests,
-        },
-      }
-    );
-    throw err;
-  }
-
-  await Notification.create({
-    user: userId,
-    type: 'booking_confirmed',
-    title: 'Booking Confirmed!',
-    message: `Your booking at ${hostel.name} has been confirmed.`,
-    data: { bookingId: booking._id, hostelId },
+  const pricing = calculateBookingPricing({
+    roomPrice: room.price,
+    checkInDate,
+    checkOutDate,
   });
 
-  return Booking.findById(booking._id)
+  const createdBookingId = await runWithOptionalTransaction(async (session) => {
+    const sessionOpt = session ? { session } : {};
+
+    // Check overlapping active bookings for this student at this hostel
+    const overlapping = await Booking.findOne(
+      {
+        user: userId,
+        hostel: hostelId,
+        status: { $in: ['pending', 'confirmed'] },
+        checkIn: { $lt: checkOutDate },
+        checkOut: { $gt: checkInDate },
+      },
+      null,
+      sessionOpt
+    );
+    if (overlapping) {
+      throw new ApiError(409, 'You already have an active booking for overlapping dates at this hostel');
+    }
+
+    // Atomically reserve 1 room if and only if available >= 1
+    const updatedHostel = await Hostel.findOneAndUpdate(
+      {
+        _id: hostelId,
+        status: 'active',
+        roomTypes: { $elemMatch: { type: roomType, available: { $gte: 1 } } },
+      },
+      {
+        $inc: {
+          'roomTypes.$.available': -1,
+          occupiedBeds: guests,
+        },
+      },
+      { new: true, ...sessionOpt }
+    );
+
+    if (!updatedHostel) {
+      throw new ApiError(400, 'No rooms available for this type');
+    }
+
+    let createdBooking;
+    try {
+      const [bookingDoc] = await Booking.create(
+        [
+          {
+            user: userId,
+            hostel: hostelId,
+            roomType,
+            checkIn: checkInDate,
+            checkOut: checkOutDate,
+            guests,
+            totalPrice: pricing.totalPrice,
+            pricingBreakdown: {
+              monthlyRate: pricing.monthlyRate,
+              months: pricing.months,
+              durationDays: pricing.durationDays,
+            },
+            specialRequests,
+            idempotencyKey: normalizedKey,
+            status: 'confirmed',
+            // Payment remains pending until verified payment confirmation in Phase 5
+            paymentStatus: 'pending',
+          },
+        ],
+        sessionOpt
+      );
+      createdBooking = bookingDoc;
+
+      await recordAudit(
+        {
+          booking: createdBooking._id,
+          actor: userId,
+          actorRole: userRole,
+          action: 'booking_created',
+          previousStatus: null,
+          newStatus: 'confirmed',
+          metadata: {
+            hostelId: hostelId.toString(),
+            roomType,
+            guests,
+            totalPrice: pricing.totalPrice,
+            months: pricing.months,
+          },
+        },
+        session
+      );
+
+      await recordAudit(
+        {
+          booking: createdBooking._id,
+          actor: userId,
+          actorRole: 'system',
+          action: 'inventory_reserved',
+          previousStatus: null,
+          newStatus: 'confirmed',
+          metadata: { hostelId: hostelId.toString(), roomType, deltaRooms: -1, deltaBeds: guests },
+        },
+        session
+      );
+
+      await Notification.create(
+        [
+          {
+            user: userId,
+            type: 'booking_confirmed',
+            title: 'Booking Confirmed!',
+            message: `Your booking (${createdBooking.bookingReference}) at ${hostel.name} has been confirmed.`,
+            data: { bookingId: createdBooking._id, hostelId },
+          },
+        ],
+        sessionOpt
+      );
+
+      return createdBooking._id;
+    } catch (error) {
+      // Compensate booking & inventory if running outside an ACID transaction
+      if (!session) {
+        if (createdBooking?._id) {
+          await Booking.deleteOne({ _id: createdBooking._id });
+          await BookingAudit.deleteMany({ booking: createdBooking._id });
+        }
+        await restoreRoomInventory({ hostelId, roomType, guests, session: null });
+      }
+
+      if (error?.code === 11000) {
+        if (normalizedKey) {
+          const raceExisting = await Booking.findOne({ user: userId, idempotencyKey: normalizedKey });
+          if (raceExisting) {
+            return raceExisting._id;
+          }
+        }
+        throw new ApiError(409, 'Duplicate active booking detected for these stay dates');
+      }
+      throw error;
+    }
+  });
+
+  const populated = await Booking.findById(createdBookingId)
     .populate('hostel', 'name images address')
     .populate('user', 'name email');
+
+  return { booking: populated, idempotentReplay: false };
 };
 
 export const getUserBookings = async (userId) => {
@@ -121,16 +302,22 @@ export const getBookingById = async (user, bookingId) => {
     throw new ApiError(403, 'Not authorized');
   }
 
-  return booking;
+  const auditLogs = await BookingAudit.find({ booking: bookingId })
+    .populate('actor', 'name role')
+    .sort('createdAt');
+
+  return { booking, auditLogs };
 };
 
-export const cancelBooking = async (user, bookingId) => {
-  const existing = await Booking.findById(bookingId);
+export const cancelBooking = async (user, bookingId, reason = '') => {
+  const existing = await Booking.findById(bookingId).populate('hostel', 'name owner');
   if (!existing) {
     throw new ApiError(404, 'Booking not found');
   }
 
-  if (existing.user.toString() !== user._id.toString() && user.role !== 'admin') {
+  const isBookingUser = existing.user.toString() === user._id.toString();
+  const isHostelOwner = existing.hostel?.owner?.toString() === user._id.toString();
+  if (!isBookingUser && !isHostelOwner && user.role !== 'admin') {
     throw new ApiError(403, 'Not authorized');
   }
 
@@ -140,41 +327,188 @@ export const cancelBooking = async (user, bookingId) => {
   if (existing.status === 'completed') {
     throw new ApiError(400, 'Completed bookings cannot be cancelled');
   }
-
-  // Atomic transition prevents concurrent double cancellation and double inventory restoration
-  const booking = await Booking.findOneAndUpdate(
-    { _id: bookingId, status: { $in: ['pending', 'confirmed'] } },
-    { $set: { status: 'cancelled', paymentStatus: 'refunded' } },
-    { new: true }
-  );
-
-  if (!booking) {
-    throw new ApiError(400, 'Booking cannot be cancelled in its current state');
+  if (!VALID_BOOKING_TRANSITIONS[existing.status]?.includes('cancelled')) {
+    throw new ApiError(400, `Cannot cancel booking from status "${existing.status}"`);
   }
 
-  await Hostel.findOneAndUpdate(
-    { _id: booking.hostel, 'roomTypes.type': booking.roomType },
-    {
-      $inc: {
-        'roomTypes.$.available': 1,
-        occupiedBeds: -booking.guests,
-      },
-    }
-  );
-  await Hostel.updateOne(
-    { _id: booking.hostel, occupiedBeds: { $lt: 0 } },
-    { $set: { occupiedBeds: 0 } }
-  );
+  const nextPaymentStatus = existing.paymentStatus === 'paid' ? 'refunded' : existing.paymentStatus;
+  const trimmedReason = reason ? String(reason).trim().slice(0, 300) : undefined;
 
-  await Notification.create({
-    user: booking.user,
-    type: 'booking_cancelled',
-    title: 'Booking Cancelled',
-    message: 'Your booking has been cancelled. Refund will be processed.',
-    data: { bookingId: booking._id },
+  const cancelled = await runWithOptionalTransaction(async (session) => {
+    const sessionOpt = session ? { session } : {};
+
+    // Atomic conditional transition prevents concurrent double cancellation & double inventory restore
+    const updatedBooking = await Booking.findOneAndUpdate(
+      {
+        _id: bookingId,
+        status: { $in: ['pending', 'confirmed'] },
+        inventoryRestored: { $ne: true },
+      },
+      {
+        $set: {
+          status: 'cancelled',
+          paymentStatus: nextPaymentStatus,
+          cancelledAt: new Date(),
+          cancelledBy: user._id,
+          ...(trimmedReason ? { cancellationReason: trimmedReason } : {}),
+          inventoryRestored: true,
+        },
+      },
+      { new: true, ...sessionOpt }
+    );
+
+    if (!updatedBooking) {
+      throw new ApiError(409, 'Booking was already cancelled or modified concurrently');
+    }
+
+    await restoreRoomInventory({
+      hostelId: updatedBooking.hostel,
+      roomType: updatedBooking.roomType,
+      guests: updatedBooking.guests,
+      session,
+    });
+
+    await recordAudit(
+      {
+        booking: updatedBooking._id,
+        actor: user._id,
+        actorRole: user.role || 'student',
+        action: 'booking_cancelled',
+        previousStatus: existing.status,
+        newStatus: 'cancelled',
+        metadata: {
+          ...(trimmedReason ? { reason: trimmedReason } : {}),
+          paymentStatus: nextPaymentStatus,
+        },
+      },
+      session
+    );
+
+    await recordAudit(
+      {
+        booking: updatedBooking._id,
+        actor: user._id,
+        actorRole: 'system',
+        action: 'inventory_restored',
+        previousStatus: existing.status,
+        newStatus: 'cancelled',
+        metadata: {
+          hostelId: updatedBooking.hostel.toString(),
+          roomType: updatedBooking.roomType,
+          deltaRooms: 1,
+          deltaBeds: -updatedBooking.guests,
+        },
+      },
+      session
+    );
+
+    await Notification.create(
+      [
+        {
+          user: updatedBooking.user,
+          type: 'booking_cancelled',
+          title: 'Booking Cancelled',
+          message:
+            nextPaymentStatus === 'refunded'
+              ? `Your booking (${updatedBooking.bookingReference}) has been cancelled. Refund will be processed.`
+              : `Your booking (${updatedBooking.bookingReference}) has been cancelled.`,
+          data: { bookingId: updatedBooking._id },
+        },
+      ],
+      sessionOpt
+    );
+
+    return updatedBooking;
   });
 
-  return booking;
+  return Booking.findById(cancelled._id)
+    .populate('hostel', 'name images address')
+    .populate('user', 'name email');
+};
+
+export const updateBookingStatus = async (user, bookingId, { status: targetStatus, reason }) => {
+  if (targetStatus === 'cancelled') {
+    return cancelBooking(user, bookingId, reason);
+  }
+
+  const existing = await Booking.findById(bookingId).populate('hostel', 'name owner');
+  if (!existing) {
+    throw new ApiError(404, 'Booking not found');
+  }
+
+  const isHostelOwner = existing.hostel?.owner?.toString() === user._id.toString();
+  if (!isHostelOwner && user.role !== 'admin') {
+    throw new ApiError(403, 'Not authorized to update this booking status');
+  }
+
+  if (!VALID_BOOKING_TRANSITIONS[existing.status]?.includes(targetStatus)) {
+    throw new ApiError(400, `Invalid booking status transition from "${existing.status}" to "${targetStatus}"`);
+  }
+
+  const updated = await runWithOptionalTransaction(async (session) => {
+    const sessionOpt = session ? { session } : {};
+    const shouldRestoreOnComplete = targetStatus === 'completed' && !existing.inventoryRestored;
+
+    const updatedBooking = await Booking.findOneAndUpdate(
+      { _id: bookingId, status: existing.status },
+      {
+        $set: {
+          status: targetStatus,
+          ...(shouldRestoreOnComplete ? { inventoryRestored: true } : {}),
+        },
+      },
+      { new: true, ...sessionOpt }
+    );
+
+    if (!updatedBooking) {
+      throw new ApiError(409, 'Booking status changed concurrently; please refresh');
+    }
+
+    if (shouldRestoreOnComplete) {
+      await restoreRoomInventory({
+        hostelId: updatedBooking.hostel,
+        roomType: updatedBooking.roomType,
+        guests: updatedBooking.guests,
+        session,
+      });
+
+      await recordAudit(
+        {
+          booking: updatedBooking._id,
+          actor: user._id,
+          actorRole: 'system',
+          action: 'inventory_restored',
+          previousStatus: existing.status,
+          newStatus: targetStatus,
+          metadata: {
+            hostelId: updatedBooking.hostel.toString(),
+            roomType: updatedBooking.roomType,
+            deltaRooms: 1,
+            deltaBeds: -updatedBooking.guests,
+          },
+        },
+        session
+      );
+    }
+
+    await recordAudit(
+      {
+        booking: updatedBooking._id,
+        actor: user._id,
+        actorRole: user.role || 'owner',
+        action: targetStatus === 'confirmed' ? 'booking_confirmed' : 'booking_completed',
+        previousStatus: existing.status,
+        newStatus: targetStatus,
+      },
+      session
+    );
+
+    return updatedBooking;
+  });
+
+  return Booking.findById(updated._id)
+    .populate('hostel', 'name images address')
+    .populate('user', 'name email');
 };
 
 export const adminGetAllBookings = async ({ page = 1, limit = 20, status }) => {
@@ -237,4 +571,3 @@ export const getBookingStats = async () => {
     monthlyRevenue,
   };
 };
-
