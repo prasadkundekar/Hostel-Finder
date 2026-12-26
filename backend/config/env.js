@@ -110,6 +110,14 @@ const validateEnv = () => {
   const smtpPass = process.env.SMTP_PASS?.trim() || '';
   const emailFrom = process.env.EMAIL_FROM?.trim() || 'HostelHub <no-reply@hostelhub.in>';
 
+  const razorpayKeyId = process.env.RAZORPAY_KEY_ID?.trim() || '';
+  const razorpayKeySecret = process.env.RAZORPAY_KEY_SECRET?.trim() || '';
+  const razorpayWebhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET?.trim() || '';
+  const allowPaymentSimulation =
+    nodeEnv === 'production'
+      ? false
+      : parseBoolean(process.env.ALLOW_PAYMENT_SIMULATION, true);
+
   return Object.freeze({
     nodeEnv,
     isProduction: nodeEnv === 'production',
@@ -134,6 +142,13 @@ const validateEnv = () => {
       user: smtpUser,
       pass: smtpPass,
       from: emailFrom,
+    }),
+    razorpay: Object.freeze({
+      enabled: Boolean(razorpayKeyId && razorpayKeySecret),
+      keyId: razorpayKeyId,
+      keySecret: razorpayKeySecret,
+      webhookSecret: razorpayWebhookSecret,
+      allowSimulation: allowPaymentSimulation,
     }),
   });
 };

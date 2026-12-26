@@ -2,7 +2,9 @@ import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { HiOutlineCalendar } from 'react-icons/hi';
 import { bookingService } from '../services/bookingService';
-import { Badge, Button, Card, EmptyState, ConfirmModal, Alert } from '../components/common';
+import { paymentService } from '../services/paymentService';
+import { Badge, Button, Card, EmptyState, ConfirmModal, Modal, Alert } from '../components/common';
+import PaymentCheckoutPanel from '../components/booking/PaymentCheckoutPanel';
 import { resolveHostelImage, handleImageError } from '../utils/media';
 import toast from 'react-hot-toast';
 
@@ -28,6 +30,22 @@ const BookingHistory = () => {
   const [activeTab, setActiveTab] = useState('all');
   const [cancelTarget, setCancelTarget] = useState(null);
   const [cancelling, setCancelling] = useState(false);
+  const [payTarget, setPayTarget] = useState(null);
+  const [checkoutData, setCheckoutData] = useState(null);
+  const [creatingOrderId, setCreatingOrderId] = useState(null);
+
+  const handleOpenPayment = async (booking) => {
+    setCreatingOrderId(booking._id);
+    try {
+      const { data } = await paymentService.createOrder(booking._id);
+      setPayTarget(booking);
+      setCheckoutData(data.checkout);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Unable to start payment checkout');
+    } finally {
+      setCreatingOrderId(null);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -217,7 +235,16 @@ const BookingHistory = () => {
                     </div>
 
                     {(b.status === 'confirmed' || b.status === 'pending') && (
-                      <div className="mt-4 pt-3 border-t border-surface-100 dark:border-surface-800 flex justify-end">
+                      <div className="mt-4 pt-3 border-t border-surface-100 dark:border-surface-800 flex flex-wrap justify-end gap-2.5">
+                        {(b.paymentStatus === 'pending' || b.paymentStatus === 'failed') && (
+                          <Button
+                            size="sm"
+                            isLoading={creatingOrderId === b._id}
+                            onClick={() => handleOpenPayment(b)}
+                          >
+                            {b.paymentStatus === 'failed' ? 'Retry Payment' : 'Pay Now'}
+                          </Button>
+                        )}
                         <Button
                           variant="outline"
                           size="sm"
@@ -244,6 +271,41 @@ const BookingHistory = () => {
           description={`Are you sure you want to cancel your ${cancelTarget?.roomType || ''} room reservation at ${cancelTarget?.hostel?.name || 'this hostel'}?`}
           confirmLabel="Yes, Cancel Booking"
         />
+
+        <Modal
+          isOpen={Boolean(payTarget && checkoutData)}
+          onClose={() => {
+            setPayTarget(null);
+            setCheckoutData(null);
+          }}
+          title="Complete Booking Payment"
+          size="md"
+        >
+          <PaymentCheckoutPanel
+            checkout={checkoutData}
+            onSuccess={(data) => {
+              const updatedBooking = data?.booking;
+              setBookings((prev) =>
+                prev.map((item) =>
+                  item._id === payTarget?._id
+                    ? { ...item, paymentStatus: updatedBooking?.paymentStatus || 'paid' }
+                    : item
+                )
+              );
+              setPayTarget(null);
+              setCheckoutData(null);
+            }}
+            onFailure={(_, data) => {
+              if (data?.booking && payTarget) {
+                setBookings((prev) =>
+                  prev.map((item) =>
+                    item._id === payTarget._id ? { ...item, paymentStatus: 'failed' } : item
+                  )
+                );
+              }
+            }}
+          />
+        </Modal>
       </div>
     </div>
   );

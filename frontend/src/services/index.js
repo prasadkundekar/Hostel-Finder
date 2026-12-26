@@ -11,3 +11,4 @@ export { reviewService } from './reviewService';
 export { favoriteService } from './favoriteService';
 export { userService } from './userService';
 export { notificationService } from './notificationService';
+export { paymentService } from './paymentService';

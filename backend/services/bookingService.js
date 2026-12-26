@@ -4,6 +4,7 @@ import Hostel from '../models/Hostel.js';
 import Notification from '../models/Notification.js';
 import ApiError from '../utils/apiError.js';
 import { runWithOptionalTransaction } from '../utils/transaction.js';
+import { refundPaymentForBooking } from './paymentService.js';
 
 const MS_PER_DAY = 1000 * 60 * 60 * 24;
 const MAX_STAY_DAYS = 365;
@@ -420,6 +421,14 @@ export const cancelBooking = async (user, bookingId, reason = '') => {
 
     return updatedBooking;
   });
+
+  if (existing.paymentStatus === 'paid') {
+    await refundPaymentForBooking({
+      bookingId: cancelled._id,
+      actor: user,
+      reason: trimmedReason || 'Booking cancelled',
+    });
+  }
 
   return Booking.findById(cancelled._id)
     .populate('hostel', 'name images address')

@@ -1,12 +1,13 @@
 import { useState, useEffect } from 'react';
 import { useParams, useSearchParams, useNavigate, Link } from 'react-router-dom';
 import { HiOutlineCheck, HiOutlineArrowLeft } from 'react-icons/hi';
-import { hostelService, bookingService } from '../services';
+import { hostelService, bookingService, paymentService } from '../services';
 import { Button, Card, Alert, Input } from '../components/common';
+import PaymentCheckoutPanel from '../components/booking/PaymentCheckoutPanel';
 import { resolveHostelImage, handleImageError } from '../utils/media';
 import toast from 'react-hot-toast';
 
-const steps = ['Stay Details', 'Review & Confirm'];
+const steps = ['Stay Details', 'Review & Reserve', 'Payment'];
 
 const Booking = () => {
   const { id } = useParams();
@@ -19,6 +20,8 @@ const Booking = () => {
   const [currentStep, setCurrentStep] = useState(0);
   const [agreed, setAgreed] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [createdBooking, setCreatedBooking] = useState(null);
+  const [paymentCheckout, setPaymentCheckout] = useState(null);
   const [idempotencyKey, setIdempotencyKey] = useState(() =>
     typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : String(Date.now())
   );
@@ -96,9 +99,20 @@ const Booking = () => {
     setErrorMsg('');
     setSubmitting(true);
     try {
-      await bookingService.create({ hostelId: id, roomType, ...form }, idempotencyKey);
-      toast.success('Booking confirmed!');
-      navigate('/bookings');
+      let booking = createdBooking;
+      if (!booking) {
+        const bookingRes = await bookingService.create(
+          { hostelId: id, roomType, ...form },
+          idempotencyKey
+        );
+        booking = bookingRes.data?.booking;
+        setCreatedBooking(booking);
+      }
+
+      const orderRes = await paymentService.createOrder(booking._id);
+      setPaymentCheckout(orderRes.data?.checkout || null);
+      toast.success('Room reserved! Complete payment to finalize.');
+      setCurrentStep(2);
     } catch (err) {
       const msg = err.response?.data?.errors?.[0]?.message || err.response?.data?.message || 'Booking failed';
       setErrorMsg(msg);
@@ -251,7 +265,7 @@ const Booking = () => {
                   Continue to Review
                 </Button>
               </Card>
-            ) : (
+            ) : currentStep === 1 ? (
               <Card>
                 <form onSubmit={handleSubmit} className="space-y-5">
                   <div className="space-y-3 text-sm">
@@ -304,10 +318,22 @@ const Booking = () => {
                       disabled={!agreed}
                       className="flex-1"
                     >
-                      Confirm Booking (₹{total.toLocaleString()})
+                      Reserve &amp; Proceed to Pay (₹{total.toLocaleString()})
                     </Button>
                   </div>
                 </form>
+              </Card>
+            ) : (
+              <Card className="space-y-4">
+                <h3 className="font-display font-bold text-lg text-surface-900 dark:text-white">
+                  Complete Payment
+                </h3>
+                <PaymentCheckoutPanel
+                  checkout={paymentCheckout}
+                  onSuccess={() => navigate('/bookings')}
+                  onFailure={(msg) => setErrorMsg(msg)}
+                  onDefer={() => navigate('/bookings')}
+                />
               </Card>
             )}
           </div>
@@ -339,7 +365,7 @@ const Booking = () => {
                 </div>
               </div>
               <Alert variant="info">
-                Final total is computed and verified on the server from live room rates. Payment status starts as pending until verified payment confirmation in Phase 5.
+                Final total is computed and verified on the server from live room rates. Payment status updates only after signature-verified confirmation.
               </Alert>
             </Card>
           </div>

@@ -63,6 +63,13 @@ const bookingSchema = new mongoose.Schema(
       enum: ['pending', 'paid', 'refunded', 'failed'],
       default: 'pending',
     },
+    latestPayment: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Payment',
+    },
+    paidAt: {
+      type: Date,
+    },
     specialRequests: {
       type: String,
       maxlength: 500,
