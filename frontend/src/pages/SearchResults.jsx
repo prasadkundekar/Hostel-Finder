@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { lazy, Suspense, useState, useEffect, useCallback, useMemo } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import {
   HiOutlineSearch,
   HiOutlineAdjustments,
@@ -16,8 +17,9 @@ import { hostelService, favoriteService, userService } from '../services';
 import { useAuth } from '../hooks/useAuth';
 import { useDebounce } from '../hooks/useDebounce';
 import HostelCard from '../components/hostel/HostelCard';
-import HostelMap from '../components/hostel/HostelMap';
 import { CardSkeleton, EmptyState, Pagination, Alert, Button, Modal, Input } from '../components/common';
+
+const HostelMap = lazy(() => import('../components/hostel/HostelMap'));
 import { getAmenityMeta } from '../utils/amenities';
 import { useCompareIds, clearCompareIds } from '../utils/compareStorage';
 import toast from 'react-hot-toast';
@@ -100,13 +102,7 @@ const SearchResults = () => {
   const [searchInput, setSearchInput] = useState(urlFilters.search);
   const debouncedSearch = useDebounce(searchInput, 350);
 
-  const [hostels, setHostels] = useState([]);
-  const [favoriteIds, setFavoriteIds] = useState(() => new Set());
-  const [loading, setLoading] = useState(true);
   const [locating, setLocating] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
-  const [total, setTotal] = useState(0);
-  const [totalPages, setTotalPages] = useState(0);
   const [showFilters, setShowFilters] = useState(false);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [saveSearchName, setSaveSearchName] = useState('');
@@ -146,85 +142,50 @@ const SearchResults = () => {
     syncUrlParams({ ...urlFilters, search: trimmed, page: 1 });
   }, [debouncedSearch, urlFilters, syncUrlParams]);
 
-  const fetchHostelsForFilters = useCallback((parsed) => {
+  const fetchHostelsForFilters = useCallback(async (parsed) => {
     const params = buildQueryParams(parsed);
-    const request =
+    const { data } =
       parsed.lat && parsed.lng && parsed.sort === 'distance'
-        ? hostelService.getNearby(params)
-        : hostelService.getAll(params);
-    return request;
+        ? await hostelService.getNearby(params)
+        : await hostelService.getAll(params);
+    return data;
   }, []);
 
-  const loadResults = useCallback(
-    (activeFilters) => {
-      setErrorMsg('');
-      setLoading(true);
-      return fetchHostelsForFilters(activeFilters)
-        .then(({ data }) => {
-          setHostels(data.hostels || []);
-          setTotal(data.total || 0);
-          setTotalPages(data.totalPages || 0);
-        })
-        .catch((err) => {
-          setErrorMsg(
-            err.response?.data?.errors?.[0]?.message ||
-              err.response?.data?.message ||
-              'Unable to load hostels right now.'
-          );
-        })
-        .finally(() => setLoading(false));
+  const {
+    data: discoveryData,
+    isLoading: loading,
+    isFetching,
+    error: queryError,
+    refetch,
+  } = useQuery({
+    queryKey: ['hostels', 'discovery', searchKey],
+    queryFn: () => fetchHostelsForFilters(urlFilters),
+    placeholderData: keepPreviousData,
+  });
+
+  const hostels = discoveryData?.hostels || [];
+  const total = discoveryData?.total || 0;
+  const totalPages = discoveryData?.totalPages || 0;
+  const errorMsg =
+    queryError?.response?.data?.errors?.[0]?.message ||
+    queryError?.response?.data?.message ||
+    (queryError ? 'Unable to load hostels right now.' : '');
+
+  const { data: favoritesList = [] } = useQuery({
+    queryKey: ['favorites', 'my'],
+    enabled: Boolean(user),
+    queryFn: async () => {
+      const { data } = await favoriteService.getMy();
+      return data.favorites || [];
     },
-    [fetchHostelsForFilters]
+  });
+
+  const favoriteIds = useMemo(
+    () => new Set(favoritesList.map((f) => f.hostel?._id).filter(Boolean)),
+    [favoritesList]
   );
 
-  // Fetch when URL query string changes
-  useEffect(() => {
-    let active = true;
-    fetchHostelsForFilters(urlFilters)
-      .then(({ data }) => {
-        if (!active) return;
-        setDraftFilters(urlFilters);
-        setSearchInput(urlFilters.search);
-        setErrorMsg('');
-        setHostels(data.hostels || []);
-        setTotal(data.total || 0);
-        setTotalPages(data.totalPages || 0);
-      })
-      .catch((err) => {
-        if (active) {
-          setErrorMsg(
-            err.response?.data?.errors?.[0]?.message ||
-              err.response?.data?.message ||
-              'Unable to load hostels right now.'
-          );
-        }
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [urlFilters, fetchHostelsForFilters]);
-
-  useEffect(() => {
-    if (!user) return;
-    let active = true;
-    favoriteService
-      .getMy()
-      .then(({ data }) => {
-        if (!active) return;
-        setFavoriteIds(new Set((data.favorites || []).map((f) => f.hostel?._id).filter(Boolean)));
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [user]);
-
   const applyAndFetch = (nextFilters) => {
-    setLoading(true);
     setDraftFilters(nextFilters);
     syncUrlParams(nextFilters);
   };
@@ -833,7 +794,7 @@ const SearchResults = () => {
           <Alert variant="error" className="mb-6">
             <div className="flex items-center justify-between gap-4">
               <span>{errorMsg}</span>
-              <Button size="sm" variant="outline" onClick={() => loadResults(urlFilters)}>
+              <Button size="sm" variant="outline" onClick={() => refetch()}>
                 Retry
               </Button>
             </div>
@@ -843,7 +804,9 @@ const SearchResults = () => {
         {/* Results Meta */}
         <div className="flex items-center justify-between gap-3 mb-5">
           <p className="text-sm text-surface-600 dark:text-surface-400">
-            {loading ? 'Loading hostels...' : `${total} ${total === 1 ? 'hostel' : 'hostels'} found`}
+            {loading
+              ? 'Loading hostels...'
+              : `${total} ${total === 1 ? 'hostel' : 'hostels'} found${isFetching ? ' · Updating...' : ''}`}
           </p>
           {user && (activeFilterCount > 0 || urlFilters.search) && (
             <Button
@@ -879,12 +842,14 @@ const SearchResults = () => {
             action={clearFilters}
           />
         ) : urlFilters.view === 'map' ? (
-          <HostelMap
-            hostels={hostels}
-            center={mapCenter}
-            radiusKm={hasGeo ? Number(urlFilters.radiusKm || 10) : null}
-            heightClass="h-[560px]"
-          />
+          <Suspense fallback={<div className="h-[560px] skeleton rounded-2xl" />}>
+            <HostelMap
+              hostels={hostels}
+              center={mapCenter}
+              radiusKm={hasGeo ? Number(urlFilters.radiusKm || 10) : null}
+              heightClass="h-[560px]"
+            />
+          </Suspense>
         ) : urlFilters.view === 'split' ? (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-5">
@@ -897,12 +862,14 @@ const SearchResults = () => {
               ))}
             </div>
             <div className="lg:col-span-5 lg:sticky lg:top-24">
-              <HostelMap
-                hostels={hostels}
-                center={mapCenter}
-                radiusKm={hasGeo ? Number(urlFilters.radiusKm || 10) : null}
-                heightClass="h-[540px]"
-              />
+              <Suspense fallback={<div className="h-[540px] skeleton rounded-2xl" />}>
+                <HostelMap
+                  hostels={hostels}
+                  center={mapCenter}
+                  radiusKm={hasGeo ? Number(urlFilters.radiusKm || 10) : null}
+                  heightClass="h-[540px]"
+                />
+              </Suspense>
             </div>
           </div>
         ) : (

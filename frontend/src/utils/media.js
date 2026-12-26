@@ -34,12 +34,24 @@ const BROKEN_IMAGE_REPLACEMENTS = {
     'https://images.unsplash.com/photo-1618773928121-c32242e63f39?auto=format&fit=crop&w=800&q=80',
 };
 
-export const resolveHostelImage = (url) => {
-  if (!url) return HOSTEL_FALLBACK_IMAGE;
-  for (const [brokenKey, replacement] of Object.entries(BROKEN_IMAGE_REPLACEMENTS)) {
-    if (url.includes(brokenKey)) return replacement;
+const optimizeImageUrl = (url, width = 800) => {
+  if (!url || typeof url !== 'string') return url;
+  if (url.includes('images.unsplash.com') && !url.includes('auto=format')) {
+    const separator = url.includes('?') ? '&' : '?';
+    return `${url}${separator}auto=format&fit=crop&w=${width}&q=80`;
+  }
+  if (url.includes('res.cloudinary.com') && url.includes('/upload/') && !url.includes('/f_auto')) {
+    return url.replace('/upload/', `/upload/f_auto,q_auto,w_${width}/`);
   }
   return url;
+};
+
+export const resolveHostelImage = (url, { width = 800 } = {}) => {
+  if (!url) return HOSTEL_FALLBACK_IMAGE;
+  for (const [brokenKey, replacement] of Object.entries(BROKEN_IMAGE_REPLACEMENTS)) {
+    if (url.includes(brokenKey)) return optimizeImageUrl(replacement, width);
+  }
+  return optimizeImageUrl(url, width);
 };
 
 export const handleImageError = (event) => {

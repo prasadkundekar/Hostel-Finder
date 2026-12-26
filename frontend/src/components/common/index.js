@@ -10,3 +10,4 @@ export { Spinner, LoadingOverlay } from './Spinner';
 export { EmptyState } from './EmptyState';
 export { Pagination } from './Pagination';
 export { Dropdown } from './Dropdown';
+export { ErrorBoundary } from './ErrorBoundary';

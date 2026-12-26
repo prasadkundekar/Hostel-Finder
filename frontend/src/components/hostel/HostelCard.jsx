@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, memo } from 'react';
 import { Link } from 'react-router-dom';
 import {
   HiOutlineHeart,
@@ -72,9 +72,10 @@ const HostelCard = ({ hostel, initialFavorited = false, onFavoriteChange }) => {
         {/* Image Container */}
         <div className="relative aspect-[4/3] bg-surface-100 dark:bg-surface-800 overflow-hidden">
           <img
-            src={resolveHostelImage(hostel.images?.[imgIdx])}
+            src={resolveHostelImage(hostel.images?.[imgIdx], { width: 640 })}
             alt={hostel.name}
             loading="lazy"
+            decoding="async"
             onError={handleImageError}
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
           />
@@ -228,4 +229,4 @@ const HostelCard = ({ hostel, initialFavorited = false, onFavoriteChange }) => {
   );
 };
 
-export default HostelCard;
+export default memo(HostelCard);

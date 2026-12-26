@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { lazy, Suspense, useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import {
   HiStar,
@@ -18,7 +18,7 @@ import {
 import { hostelService, reviewService, favoriteService, userService } from '../services';
 import { useAuth } from '../hooks/useAuth';
 import { Button, Badge, Card, Alert } from '../components/common';
-import HostelMap from '../components/hostel/HostelMap';
+const HostelMap = lazy(() => import('../components/hostel/HostelMap'));
 import { HOSTEL_FALLBACK_IMAGE, resolveHostelImage, handleImageError } from '../utils/media';
 import { getAmenityMeta } from '../utils/amenities';
 import { toggleCompareId, useCompareIds } from '../utils/compareStorage';
@@ -397,12 +397,14 @@ const HostelDetails = () => {
                     Explore nearby hostels →
                   </Link>
                 </div>
-                <HostelMap
-                  hostels={[hostel]}
-                  center={hostel.address.coordinates}
-                  zoom={15}
-                  heightClass="h-72"
-                />
+                <Suspense fallback={<div className="h-72 skeleton rounded-2xl" />}>
+                  <HostelMap
+                    hostels={[hostel]}
+                    center={hostel.address.coordinates}
+                    zoom={15}
+                    heightClass="h-72"
+                  />
+                </Suspense>
               </Card>
             )}
 

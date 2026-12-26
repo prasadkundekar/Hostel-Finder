@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import {
   HiOutlineSearch,
   HiOutlineLocationMarker,
@@ -87,56 +88,50 @@ const FAQS = [
 const Home = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [hostelType, setHostelType] = useState('');
-  const [featured, setFeatured] = useState([]);
-  const [cityCounts, setCityCounts] = useState({});
-  const [recentReviews, setRecentReviews] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [openFaq, setOpenFaq] = useState(0);
   const navigate = useNavigate();
 
-  useEffect(() => {
-    let active = true;
+  const { data: featured = [], isLoading: loading } = useQuery({
+    queryKey: ['hostels', 'featured'],
+    queryFn: async () => {
+      const { data } = await hostelService.getFeatured();
+      return data.hostels || [];
+    },
+  });
 
-    Promise.all([
-      hostelService.getFeatured(),
-      hostelService.getAll({ limit: 50 }),
-    ])
-      .then(async ([featRes, allRes]) => {
-        if (!active) return;
-        const featuredList = featRes.data.hostels || [];
-        const allList = allRes.data.hostels || [];
-        setFeatured(featuredList);
+  const { data: cityCounts = {} } = useQuery({
+    queryKey: ['hostels', 'cityCounts'],
+    queryFn: async () => {
+      const { data } = await hostelService.getAll({ limit: 50 });
+      const counts = {};
+      for (const h of data.hostels || []) {
+        const city = h.address?.city;
+        if (city) counts[city] = (counts[city] || 0) + 1;
+      }
+      return counts;
+    },
+  });
 
-        const counts = {};
-        for (const h of allList) {
-          const city = h.address?.city;
-          if (city) counts[city] = (counts[city] || 0) + 1;
-        }
-        setCityCounts(counts);
+  const sampleHostels = featured.slice(0, 3);
+  const sampleIdsKey = sampleHostels.map((h) => h._id).join(',');
 
-        // Fetch real reviews from the top featured hostels
-        const sampleHostels = featuredList.slice(0, 3);
-        const reviewResults = await Promise.all(
-          sampleHostels.map((h) =>
-            reviewService
-              .getForHostel(h._id, { limit: 2 })
-              .then((res) => (res.data.reviews || []).map((r) => ({ ...r, hostelName: h.name, hostelId: h._id })))
-              .catch(() => [])
-          )
-        );
-        if (active) {
-          setRecentReviews(reviewResults.flat().slice(0, 3));
-        }
-      })
-      .catch((err) => console.error('Failed to load homepage data:', err))
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, []);
+  const { data: recentReviews = [] } = useQuery({
+    queryKey: ['reviews', 'recent', sampleIdsKey],
+    enabled: sampleHostels.length > 0,
+    queryFn: async () => {
+      const reviewResults = await Promise.all(
+        sampleHostels.map((h) =>
+          reviewService
+            .getForHostel(h._id, { limit: 2 })
+            .then((res) =>
+              (res.data.reviews || []).map((r) => ({ ...r, hostelName: h.name, hostelId: h._id }))
+            )
+            .catch(() => [])
+        )
+      );
+      return reviewResults.flat().slice(0, 3);
+    },
+  });
 
   const handleSearch = (e) => {
     e.preventDefault();
@@ -154,6 +149,8 @@ const Home = () => {
         <img
           src={HERO_BANNER_IMAGE}
           alt="Modern student hostel common lounge"
+          fetchPriority="high"
+          decoding="async"
           onError={handleImageError}
           className="absolute inset-0 w-full h-full object-cover opacity-55 brightness-105"
         />

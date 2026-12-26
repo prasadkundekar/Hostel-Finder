@@ -1,37 +1,29 @@
-import { useState, useEffect } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { HiOutlineHeart } from 'react-icons/hi';
 import { favoriteService } from '../services/favoriteService';
 import HostelCard from '../components/hostel/HostelCard';
 import { CardSkeleton, EmptyState, Alert } from '../components/common';
 
 const Favorites = () => {
-  const [favorites, setFavorites] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [errorMsg, setErrorMsg] = useState('');
+  const queryClient = useQueryClient();
 
-  useEffect(() => {
-    let active = true;
-    favoriteService
-      .getMy()
-      .then(({ data }) => {
-        if (active) setFavorites(data.favorites || []);
-      })
-      .catch((err) => {
-        if (active) setErrorMsg(err.response?.data?.message || 'Unable to load saved hostels.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const { data: favorites = [], isLoading, error } = useQuery({
+    queryKey: ['favorites', 'my'],
+    queryFn: async () => {
+      const { data } = await favoriteService.getMy();
+      return data.favorites || [];
+    },
+  });
 
   const handleFavoriteChange = (hostelId, isFavorited) => {
     if (!isFavorited) {
-      setFavorites((prev) => prev.filter((f) => f.hostel?._id !== hostelId));
+      queryClient.setQueryData(['favorites', 'my'], (prev = []) =>
+        prev.filter((f) => f.hostel?._id !== hostelId)
+      );
     }
   };
+
+  const errorMsg = error?.response?.data?.message || (error ? 'Unable to load saved hostels.' : '');
 
   return (
     <div className="min-h-screen pt-20 pb-16 bg-surface-50 dark:bg-surface-950">
@@ -51,7 +43,7 @@ const Favorites = () => {
           </Alert>
         )}
 
-        {loading ? (
+        {isLoading ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
             {[...Array(4)].map((_, i) => (
               <CardSkeleton key={i} />
