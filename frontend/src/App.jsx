@@ -21,6 +21,7 @@ import Profile from './pages/Profile';
 import Favorites from './pages/Favorites';
 import BookingHistory from './pages/BookingHistory';
 import AdminDashboard from './pages/AdminDashboard';
+import OwnerDashboard from './pages/OwnerDashboard';
 import Compare from './pages/Compare';
 import NotFound from './pages/NotFound';
 
@@ -69,6 +70,20 @@ const AdminRoute = ({ children }) => {
   return user?.role === 'admin' ? children : <Navigate to="/dashboard" />;
 };
 
+const OwnerRoute = ({ children }) => {
+  const { user, loading } = useAuth();
+  if (loading) return (
+    <div className="min-h-screen flex items-center justify-center bg-surface-50 dark:bg-surface-950">
+      <div className="flex flex-col items-center gap-3">
+        <div className="w-10 h-10 border-4 border-primary-500/30 border-t-primary-500 rounded-full animate-spin" />
+        <span className="text-sm text-surface-500">Loading...</span>
+      </div>
+    </div>
+  );
+  const canAccess = user && ((user.role === 'owner' && user.ownerStatus === 'approved') || user.role === 'admin');
+  return canAccess ? children : <Navigate to="/dashboard" />;
+};
+
 const AppLayout = ({ children, hideNav, hideFooter }) => (
   <>
     {!hideNav && <Navbar />}
@@ -97,6 +112,8 @@ const AppRoutes = () => {
         <Route path="/profile" element={<ProtectedRoute><AppLayout hideFooter><PageTransition><Profile /></PageTransition></AppLayout></ProtectedRoute>} />
         <Route path="/favorites" element={<ProtectedRoute><AppLayout><PageTransition><Favorites /></PageTransition></AppLayout></ProtectedRoute>} />
         <Route path="/bookings" element={<ProtectedRoute><AppLayout hideFooter><PageTransition><BookingHistory /></PageTransition></AppLayout></ProtectedRoute>} />
+        <Route path="/owner" element={<OwnerRoute><AppLayout hideFooter><PageTransition><OwnerDashboard /></PageTransition></AppLayout></OwnerRoute>} />
+        <Route path="/owner/*" element={<OwnerRoute><AppLayout hideFooter><PageTransition><OwnerDashboard /></PageTransition></AppLayout></OwnerRoute>} />
         <Route path="/admin" element={<AdminRoute><AppLayout hideFooter><PageTransition><AdminDashboard /></PageTransition></AppLayout></AdminRoute>} />
         <Route path="/admin/*" element={<AdminRoute><AppLayout hideFooter><PageTransition><AdminDashboard /></PageTransition></AppLayout></AdminRoute>} />
         <Route path="*" element={<AppLayout><PageTransition><NotFound /></PageTransition></AppLayout>} />

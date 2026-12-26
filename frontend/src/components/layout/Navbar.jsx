@@ -229,6 +229,14 @@ const Navbar = () => {
                         >
                           <HiOutlineUser className="w-4 h-4 text-surface-500" /> Profile Settings
                         </Link>
+                        {((user.role === 'owner' && user.ownerStatus === 'approved') || user.role === 'admin') && (
+                          <Link
+                            to="/owner"
+                            className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/20"
+                          >
+                            <HiOutlineOfficeBuilding className="w-4 h-4" /> Owner Console
+                          </Link>
+                        )}
                         {user.role === 'admin' && (
                           <Link
                             to="/admin"
@@ -335,6 +343,14 @@ const Navbar = () => {
                 >
                   <HiOutlineUser className="w-5 h-5" /> Profile
                 </Link>
+                {((user.role === 'owner' && user.ownerStatus === 'approved') || user.role === 'admin') && (
+                  <Link
+                    to="/owner"
+                    className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/20"
+                  >
+                    <HiOutlineOfficeBuilding className="w-5 h-5" /> Owner Console
+                  </Link>
+                )}
                 {user.role === 'admin' && (
                   <Link
                     to="/admin"

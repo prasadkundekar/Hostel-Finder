@@ -10,6 +10,7 @@ import {
   HiOutlineUser,
   HiOutlineShieldCheck,
   HiOutlineCheck,
+  HiOutlineOfficeBuilding,
 } from 'react-icons/hi';
 import { useAuth } from '../hooks/useAuth';
 import { authService, bookingService, favoriteService, notificationService, userService } from '../services';
@@ -154,6 +155,14 @@ const Dashboard = () => {
             </p>
           </div>
           <div className="flex items-center gap-2.5">
+            {((user?.role === 'owner' && user?.ownerStatus === 'approved') || user?.role === 'admin') && (
+              <Link to="/owner">
+                <Button variant="outline" size="sm">
+                  <HiOutlineOfficeBuilding className="w-4 h-4" />
+                  Owner Console
+                </Button>
+              </Link>
+            )}
             {user?.role === 'admin' && (
               <Link to="/admin">
                 <Button variant="outline" size="sm">

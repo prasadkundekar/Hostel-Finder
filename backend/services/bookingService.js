@@ -238,18 +238,25 @@ export const createBooking = async (
         session
       );
 
-      await Notification.create(
-        [
-          {
-            user: userId,
-            type: 'booking_confirmed',
-            title: 'Booking Confirmed!',
-            message: `Your booking (${createdBooking.bookingReference}) at ${hostel.name} has been confirmed.`,
-            data: { bookingId: createdBooking._id, hostelId },
-          },
-        ],
-        sessionOpt
-      );
+      const bookingNotifications = [
+        {
+          user: userId,
+          type: 'booking_confirmed',
+          title: 'Booking Confirmed!',
+          message: `Your booking (${createdBooking.bookingReference}) at ${hostel.name} has been confirmed.`,
+          data: { bookingId: createdBooking._id, hostelId },
+        },
+      ];
+      if (hostel.owner && hostel.owner.toString() !== userId.toString()) {
+        bookingNotifications.push({
+          user: hostel.owner,
+          type: 'booking_confirmed',
+          title: 'New Booking Received',
+          message: `New ${roomType} room booking (${createdBooking.bookingReference}) for ${hostel.name}.`,
+          data: { bookingId: createdBooking._id, hostelId },
+        });
+      }
+      await Notification.create(bookingNotifications, session ? { session, ordered: true } : {});
 
       return createdBooking._id;
     } catch (error) {
@@ -403,21 +410,31 @@ export const cancelBooking = async (user, bookingId, reason = '') => {
       session
     );
 
-    await Notification.create(
-      [
-        {
-          user: updatedBooking.user,
-          type: 'booking_cancelled',
-          title: 'Booking Cancelled',
-          message:
-            nextPaymentStatus === 'refunded'
-              ? `Your booking (${updatedBooking.bookingReference}) has been cancelled. Refund will be processed.`
-              : `Your booking (${updatedBooking.bookingReference}) has been cancelled.`,
-          data: { bookingId: updatedBooking._id },
-        },
-      ],
-      sessionOpt
-    );
+    const cancelNotifications = [
+      {
+        user: updatedBooking.user,
+        type: 'booking_cancelled',
+        title: 'Booking Cancelled',
+        message:
+          nextPaymentStatus === 'refunded'
+            ? `Your booking (${updatedBooking.bookingReference}) has been cancelled. Refund will be processed.`
+            : `Your booking (${updatedBooking.bookingReference}) has been cancelled.`,
+        data: { bookingId: updatedBooking._id },
+      },
+    ];
+    if (
+      existing.hostel?.owner &&
+      existing.hostel.owner.toString() !== updatedBooking.user.toString()
+    ) {
+      cancelNotifications.push({
+        user: existing.hostel.owner,
+        type: 'booking_cancelled',
+        title: 'Property Booking Cancelled',
+        message: `Booking ${updatedBooking.bookingReference} at ${existing.hostel.name || 'your property'} was cancelled.`,
+        data: { bookingId: updatedBooking._id, hostelId: existing.hostel._id },
+      });
+    }
+    await Notification.create(cancelNotifications, session ? { session, ordered: true } : {});
 
     return updatedBooking;
   });

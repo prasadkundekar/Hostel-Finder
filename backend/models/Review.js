@@ -28,6 +28,20 @@ const reviewSchema = new mongoose.Schema(
       required: [true, 'Review comment is required'],
       maxlength: 1000,
     },
+    ownerReply: {
+      comment: {
+        type: String,
+        trim: true,
+        maxlength: 600,
+      },
+      repliedBy: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User',
+      },
+      repliedAt: {
+        type: Date,
+      },
+    },
   },
   {
     timestamps: true,

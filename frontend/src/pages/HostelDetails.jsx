@@ -500,6 +500,16 @@ const HostelDetails = () => {
                       </p>
                     )}
                     <p className="text-sm text-surface-600 dark:text-surface-300">{r.comment}</p>
+                    {r.ownerReply?.comment && (
+                      <div className="mt-3 p-3 rounded-lg bg-primary-50/70 dark:bg-primary-900/20 border border-primary-200/60 dark:border-primary-800">
+                        <p className="text-xs font-semibold text-primary-900 dark:text-primary-200">
+                          Response from Property Management
+                        </p>
+                        <p className="text-xs text-surface-700 dark:text-surface-300 mt-1">
+                          {r.ownerReply.comment}
+                        </p>
+                      </div>
+                    )}
                   </div>
                 ))}
                 {reviews.length === 0 && (
