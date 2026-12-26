@@ -1,139 +1,109 @@
-# 🏨 HostelHub — Student Hostel Finder Platform
+# HostelHub — Student Accommodation Discovery & Management Platform
 
-A production-level, full-stack MERN hostel discovery and booking platform with premium UI/UX. Built to help students find, compare, and book verified hostels near their campus.
+HostelHub is a full-stack student housing marketplace built with the MERN stack, designed with production security controls, concurrency-safe room inventory booking, Razorpay payment verification, owner operations analytics, admin governance, real-time Socket.IO notifications, OpenAPI documentation, automated test suites, Docker Compose, and GitHub Actions CI.
 
-![React](https://img.shields.io/badge/React-18-61DAFB?logo=react)
-![Node.js](https://img.shields.io/badge/Node.js-20-339933?logo=node.js)
-![MongoDB](https://img.shields.io/badge/MongoDB-8-47A248?logo=mongodb)
-![TailwindCSS](https://img.shields.io/badge/Tailwind-4-06B6D4?logo=tailwindcss)
+## Core Capabilities
 
-## ✨ Features
+- **Advanced Authentication & Security**: Short-lived JWT access tokens, HttpOnly rotating refresh cookies with reuse detection and family revocation, double-submit CSRF protection (`X-CSRF-Token`), brute-force lockout protection, single-use hashed password reset and email verification tokens, Helmet, strict CORS, request IDs, and rate limiting.
+- **Hostel Discovery & Maps**: Multi-criteria filtering (city, locality, price range, room/hostel type, amenities, rating, availability), sorting (`price_asc`, `price_desc`, `rating`, `popular`, `newest`), server pagination, MongoDB `2dsphere` geospatial `/nearby` search, interactive Leaflet maps, property comparison, and rule-based recommendations.
+- **Concurrency-Safe Booking Engine**: Server-side price calculation, date/capacity validation, overlapping reservation checks, atomic room inventory decrement/restoration (MongoDB transactions when replica set is available, with conditional atomic fallback), booking state machine, and audit trails (`BookingAudit`).
+- **Payment Integration**: Provider abstraction supporting Razorpay orders, HMAC-SHA256 payment & raw-body webhook signature verification, idempotent payment capture, refunds, `PaymentAudit` records, and clearly labelled dev-only simulation.
+- **Owner Property Console**: Verification application workflow (`none -> pending -> approved`), property CRUD with field whitelisting, room inventory updates, Cloudinary/local image upload & deletion, booking status updates, review replies, and revenue/occupancy analytics.
+- **Admin Governance Console**: Strict admin RBAC for owner application approval, user suspension/reactivation, listing/review moderation, platform revenue & user growth aggregation analytics, activity feed, and `AdminAuditLog` records.
+- **Real-Time Notifications & Discovery Personalization**: Socket.IO user-scoped alerts, saved searches, recently viewed properties, wishlists, and verified-stay reviews.
 
-### Student Features
-- 🔍 **Smart Search** — Search hostels by location, college, amenities, price, and ratings
-- 🏠 **Hostel Details** — Image gallery, amenity grid, room types, reviews, nearby colleges
-- 📅 **Booking System** — Full booking flow with date selection, price calculation, and confirmation
-- ❤️ **Favorites** — Save and manage wishlisted hostels
-- ⭐ **Reviews & Ratings** — Leave reviews with star ratings; auto-calculated averages
-- 📊 **Student Dashboard** — Stats, recent bookings, notifications, quick actions
-- 👤 **Profile Management** — Edit name, phone, avatar
+## Tech Stack
 
-### Admin Features
-- 📈 **Analytics Dashboard** — Total hostels, users, bookings, revenue stats
-- 🏘️ **Hostel Management** — Approve, reject, activate, deactivate hostels
-- 👥 **User Management** — View all users, delete users
-- 📋 **Booking Management** — View all bookings with status tracking
+| Layer | Technologies |
+|---|---|
+| Frontend | React 19, Vite, Tailwind CSS 4, TanStack Query, React Router 7, Axios, Framer Motion, Leaflet / React Leaflet, Socket.IO Client, React Hot Toast |
+| Backend | Node.js 22, Express 4, MongoDB 8 / Mongoose, JWT, bcryptjs, express-validator, Multer, Nodemailer, Helmet, Swagger UI (`openapi.js`) |
+| Testing & CI | Vitest, Supertest, React Testing Library, Playwright (E2E), ESLint, GitHub Actions |
+| Containers | Docker multi-stage builds, Nginx reverse proxy, Docker Compose |
 
-### UI/UX
-- 🌙 **Dark/Light Mode** — Persistent theme toggle
-- ✨ **Glassmorphism** — Frosted glass navbar and components
-- 🎨 **Gradient Effects** — Animated gradient backgrounds and buttons
-- 💫 **Framer Motion** — Page transitions, hover animations, scroll reveals
-- 📱 **Fully Responsive** — Mobile-first design that works on all devices
-- 🦴 **Skeleton Loaders** — Premium loading states
-- 🔔 **Toast Notifications** — Elegant success/error feedback
+## Documentation & Diagrams
 
-## 🛠 Tech Stack
+- **[System Architecture & Sequence Flows](docs/ARCHITECTURE.md)** (Mermaid diagrams + layering)
+- **[Database Design & ER Diagram](docs/DATABASE_DESIGN.md)** (All 12 collections, indexes, and transaction notes)
+- **[Deployment & Operations Guide](docs/DEPLOYMENT.md)** (Docker Compose, environment variables, production checklist, known limitations)
+- **Live Interactive API Docs (OpenAPI 3.0.3)**: `http://localhost:5000/api/docs` (spec JSON: `/api/docs.json`)
 
-| Layer | Technology |
-|-------|-----------|
-| Frontend | React 18, Vite, Tailwind CSS 4, Framer Motion |
-| Backend | Node.js, Express.js, REST APIs |
-| Database | MongoDB, Mongoose ODM |
-| Auth | JWT, bcryptjs |
-| UI Libraries | React Icons, React Hot Toast, React Router DOM |
-| Maps | Leaflet + OpenStreetMap |
-
-## 📁 Project Structure
-
-```
-hostel-finder/
-├── frontend/          # React + Vite frontend
-│   └── src/
-│       ├── components/  # Reusable UI components
-│       ├── pages/       # Route-level page components
-│       ├── context/     # React Context (Auth, Theme)
-│       ├── services/    # API service layer
-│       └── index.css    # Global styles + Tailwind
-│
-├── backend/           # Node.js + Express backend
-│   ├── config/        # Database configuration
-│   ├── controllers/   # Route handlers
-│   ├── middleware/     # Auth, validation, error handling
-│   ├── models/        # Mongoose schemas
-│   ├── routes/        # Express routes
-│   └── utils/         # Helpers, seed data
-```
-
-## 🚀 Getting Started
+## Local Development Setup
 
 ### Prerequisites
-- Node.js 18+
-- MongoDB (local or Atlas)
-- npm or yarn
+- Node.js 20+ (CI uses Node 22)
+- MongoDB 7/8 (optional locally when `ALLOW_IN_MEMORY_DB=true` is set in `backend/.env`)
 
-### Installation
+### 1. Environment Configuration
+Copy `.env.example` to `backend/.env` and customize secrets/credentials (never commit `.env`):
 
-1. **Clone the repo**
 ```bash
-git clone https://github.com/yourusername/hostel-finder.git
-cd hostel-finder
+cp .env.example backend/.env
 ```
 
-2. **Setup Backend**
+### 2. Install & Run Backend
 ```bash
 cd backend
 npm install
-cp ../.env.example .env   # Edit with your MongoDB URI
-npm run seed              # Seed database with sample data
-npm run dev               # Starts on port 5000
+npm run seed   # Optional when using external MongoDB; in-memory mode auto-seeds
+npm run dev    # Starts API on http://localhost:5000
 ```
 
-3. **Setup Frontend**
+### 3. Install & Run Frontend
 ```bash
 cd frontend
 npm install
-npm run dev               # Starts on port 5173
+npm run dev    # Starts Vite dev server on http://localhost:5173 (proxies /api to :5000)
 ```
 
-4. **Open** http://localhost:5173
-
-### Demo Accounts
+### Demo Seed Accounts
 | Role | Email | Password |
-|------|-------|----------|
-| Admin | admin@hostelfinder.com | admin123 |
-| Student | rahul@test.com | test123 |
-| Owner | amit@test.com | test123 |
+|---|---|---|
+| Admin | `admin@hostelfinder.com` | `admin123` |
+| Approved Owner | `amit@test.com` | `test123` |
+| Student | `rahul@test.com` | `test123` |
 
-## 📡 API Endpoints
+## Docker Compose Quick Start
 
-| Method | Endpoint | Auth | Description |
-|--------|----------|------|-------------|
-| POST | /api/auth/signup | — | Register |
-| POST | /api/auth/login | — | Login |
-| GET | /api/auth/me | ✅ | Current user |
-| GET | /api/hostels | — | List hostels |
-| GET | /api/hostels/featured | — | Featured hostels |
-| GET | /api/hostels/:id | — | Hostel details |
-| POST | /api/bookings | ✅ | Create booking |
-| GET | /api/bookings/my | ✅ | My bookings |
-| POST | /api/reviews/:hostelId | ✅ | Add review |
-| POST | /api/favorites/:hostelId | ✅ | Toggle favorite |
-| GET | /api/users | Admin | All users |
+```bash
+docker compose up -d --build
+docker compose exec backend npm run seed
+```
 
-## 🏗 Architecture
+Open `http://localhost:5173` (Nginx serves the SPA and proxies `/api`, `/uploads`, and `/socket.io` to the backend container).
 
-- **MVC Pattern** — Models, Controllers, Routes separation
-- **JWT Authentication** — Stateless auth with Bearer tokens
-- **Role-Based Access** — Student, Owner, Admin roles
-- **Centralized Error Handling** — Custom ApiError class + middleware
-- **Input Validation** — express-validator on all endpoints
-- **Mongoose Hooks** — Auto password hashing, rating calculation, slug generation
+## Testing Instructions
 
-## 📄 License
+All test suites run against isolated test data (`ALLOW_IN_MEMORY_DB=true` for automated backend & E2E runs; mocked API layer for RTL component specs) and never touch production databases.
 
-MIT License — feel free to use for learning and portfolio purposes.
+### Backend API & Concurrency Tests (Vitest + Supertest)
+```bash
+cd backend
+npm test
+```
+Covers 9 test suites (`33`+ tests): authentication/CSRF/token reuse, discovery/geospatial search, booking concurrency/cancellations, Razorpay signatures/webhooks, owner scoping, admin RBAC/analytics, Socket.IO/saved searches/verified reviews/recommendations, notifications IDOR/favorites/OpenAPI docs, and email transport diagnostics.
 
----
+### Frontend Lint, Component Tests & Build
+```bash
+cd frontend
+npm run lint
+npm test       # Vitest + React Testing Library
+npm run build  # Production bundle verification
+```
 
-Built with ❤️ as a production-level portfolio project.
+### End-to-End Tests (Playwright)
+Starts an isolated backend (`127.0.0.1:5055` with in-memory MongoDB & dev payment simulation) and Vite server (`localhost:4173`):
+
+```bash
+cd frontend
+npx playwright install chromium   # Required once on Linux/macOS (Windows can use Edge)
+npm run test:e2e
+```
+
+Covers 11 end-to-end journeys: student signup, login, search, hostel details, favorites, booking + payment simulation, booking history, cancellation, owner property creation & inventory management, and admin listing approval.
+
+## Known Limitations
+
+- Caching uses an in-process TTL `Map` (`backend/utils/cache.js`); multi-instance horizontal scaling should swap in Redis.
+- Multi-document MongoDB transactions require a replica set (`rs0` or Atlas); standalone MongoDB instances automatically use the conditional atomic inventory update fallback.
+- Real Razorpay checkout, Cloudinary image uploads, and external SMTP delivery fall back gracefully to development simulation / local `/uploads` / `jsonTransport` unless provider credentials are supplied.

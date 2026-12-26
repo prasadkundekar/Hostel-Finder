@@ -16,6 +16,8 @@ import userRoutes from './routes/userRoutes.js';
 import notificationRoutes from './routes/notificationRoutes.js';
 import paymentRoutes from './routes/paymentRoutes.js';
 import ownerRoutes from './routes/ownerRoutes.js';
+import swaggerUi from 'swagger-ui-express';
+import openApiSpec from './docs/openapi.js';
 import adminRoutes from './routes/adminRoutes.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -64,6 +66,19 @@ app.get('/api/ready', (req, res) => {
     requestId: req.id,
   });
 });
+
+app.get('/api/docs.json', (_req, res) => {
+  res.json(openApiSpec);
+});
+
+app.use(
+  '/api/docs',
+  swaggerUi.serve,
+  swaggerUi.setup(openApiSpec, {
+    customSiteTitle: 'HostelHub API Docs',
+    swaggerOptions: { persistAuthorization: true },
+  })
+);
 
 app.use('/api', apiLimiter);
 

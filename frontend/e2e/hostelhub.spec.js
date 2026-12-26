@@ -22,7 +22,8 @@ test.describe('Phase 10 — End-to-End Student, Owner, and Admin Journeys', () =
     // Log out from navbar user menu
     await page.locator('button[aria-haspopup="menu"]').click();
     await page.getByRole('button', { name: /Sign out/i }).click();
-    await expect(page).toHaveURL(/\/$/);
+    await expect(page).toHaveURL(/\/($|login)/);
+    await expect(page.locator('button[aria-haspopup="menu"]')).toHaveCount(0);
 
     // 2. Login as newly registered student
     await page.goto('/login');

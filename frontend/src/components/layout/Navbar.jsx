@@ -100,10 +100,10 @@ const Navbar = () => {
   }, [user]);
 
   const handleLogout = async () => {
-    await logout();
     setProfileOpen(false);
     setMobileOpen(false);
-    navigate('/');
+    navigate('/', { replace: true });
+    await logout();
   };
 
   return (

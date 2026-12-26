@@ -130,6 +130,16 @@ describe('Phase 10 — Core API Coverage: Notifications IDOR, Favorites, Users, 
     expect(ready.status).toBe(200);
     expect(ready.body.status).toBe('ready');
 
+    // OpenAPI spec and Swagger UI endpoints
+    const specRes = await request(app).get('/api/docs.json');
+    expect(specRes.status).toBe(200);
+    expect(specRes.body.openapi).toBe('3.0.3');
+    expect(specRes.body.paths['/api/bookings']).toBeDefined();
+
+    const swaggerRes = await request(app).get('/api/docs/');
+    expect(swaggerRes.status).toBe(200);
+    expect(swaggerRes.text).toContain('HostelHub API Docs');
+
     // Malformed JSON payload -> 400
     const badJson = await request(app)
       .post('/api/auth/login')

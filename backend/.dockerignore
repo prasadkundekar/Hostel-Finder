@@ -1,0 +1,11 @@
+node_modules
+.env
+.env.*
+tests
+uploads/*
+!uploads/.gitkeep
+coverage
+.git
+*.log
+npm-debug.log*
+
