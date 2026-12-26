@@ -1,6 +1,7 @@
 import env from './config/env.js';
 import connectDB, { closeDB, mongoServer } from './config/db.js';
 import { seedDatabase } from './services/seedService.js';
+import { verifyEmailTransport } from './services/emailService.js';
 import logger from './utils/logger.js';
 import app from './app.js';
 
@@ -65,6 +66,8 @@ const startServer = async () => {
         readyUrl: `http://localhost:${env.port}/api/ready`,
       });
     });
+
+    await verifyEmailTransport();
   } catch (error) {
     logger.error('Failed to start server', { error: error.message });
     process.exit(1);

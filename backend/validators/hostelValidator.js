@@ -3,11 +3,19 @@ import { body, query } from 'express-validator';
 const ALLOWED_SORTS = [
   '-createdAt',
   'createdAt',
+  'newest',
   '-rating',
   'rating',
+  'rating_desc',
   '-reviewCount',
+  'popularity',
   'roomTypes.price',
   '-roomTypes.price',
+  'startingPrice',
+  '-startingPrice',
+  'price_asc',
+  'price_desc',
+  'distance',
 ];
 
 const ALLOWED_TYPES = ['boys', 'girls', 'coed'];
@@ -18,17 +26,107 @@ const ALLOWED_AMENITIES = [
   'attached_bathroom', 'study_room', 'medical',
 ];
 
-export const listHostelsValidator = [
+const COMMON_DISCOVERY_FILTERS = [
   query('page').optional().isInt({ min: 1, max: 1000 }).withMessage('page must be between 1 and 1000').toInt(),
   query('limit').optional().isInt({ min: 1, max: 50 }).withMessage('limit must be between 1 and 50').toInt(),
-  query('sort').optional().isIn(ALLOWED_SORTS).withMessage('Invalid sort parameter'),
+  query('sort')
+    .optional({ values: 'falsy' })
+    .isIn(ALLOWED_SORTS)
+    .withMessage('Invalid sort parameter')
+    .custom((value, { req }) => {
+      if (value === 'distance' && (req.query.lat === undefined || req.query.lng === undefined)) {
+        throw new Error('Distance sorting requires both lat and lng parameters');
+      }
+      return true;
+    }),
   query('type').optional({ values: 'falsy' }).isIn(ALLOWED_TYPES).withMessage('Invalid hostel type'),
+  query('roomType').optional({ values: 'falsy' }).isIn(ALLOWED_ROOM_TYPES).withMessage('Invalid room type'),
   query('city').optional({ values: 'falsy' }).trim().isLength({ max: 100 }).withMessage('City filter too long'),
+  query('locality').optional({ values: 'falsy' }).trim().isLength({ max: 100 }).withMessage('Locality filter too long'),
   query('search').optional({ values: 'falsy' }).trim().isLength({ max: 100 }).withMessage('Search query cannot exceed 100 characters'),
   query('minPrice').optional({ values: 'falsy' }).isFloat({ min: 0, max: 1000000 }).withMessage('Invalid minPrice').toFloat(),
-  query('maxPrice').optional({ values: 'falsy' }).isFloat({ min: 0, max: 1000000 }).withMessage('Invalid maxPrice').toFloat(),
+  query('maxPrice')
+    .optional({ values: 'falsy' })
+    .isFloat({ min: 0, max: 1000000 })
+    .withMessage('Invalid maxPrice')
+    .toFloat()
+    .custom((maxVal, { req }) => {
+      const minVal = req.query.minPrice;
+      if (minVal !== undefined && minVal !== '' && Number(minVal) > Number(maxVal)) {
+        throw new Error('maxPrice must be greater than or equal to minPrice');
+      }
+      return true;
+    }),
   query('rating').optional({ values: 'falsy' }).isFloat({ min: 0, max: 5 }).withMessage('Rating must be between 0 and 5').toFloat(),
-  query('amenities').optional({ values: 'falsy' }).trim().isLength({ max: 300 }).withMessage('Amenities filter too long'),
+  query('available').optional({ values: 'falsy' }).isBoolean().withMessage('available must be true or false').toBoolean(),
+  query('amenities')
+    .optional({ values: 'falsy' })
+    .trim()
+    .isLength({ max: 300 })
+    .withMessage('Amenities filter too long')
+    .custom((value) => {
+      const list = String(value)
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean);
+      const invalid = list.filter((item) => !ALLOWED_AMENITIES.includes(item));
+      if (invalid.length > 0) {
+        throw new Error(`Invalid amenities: ${invalid.join(', ')}`);
+      }
+      return true;
+    }),
+];
+
+export const listHostelsValidator = [
+  query('lat')
+    .optional({ values: 'falsy' })
+    .isFloat({ min: -90, max: 90 })
+    .withMessage('lat must be between -90 and 90')
+    .toFloat()
+    .custom((_, { req }) => {
+      if (req.query.lng === undefined || req.query.lng === '') {
+        throw new Error('Both lat and lng are required for geospatial filtering');
+      }
+      return true;
+    }),
+  query('lng')
+    .optional({ values: 'falsy' })
+    .isFloat({ min: -180, max: 180 })
+    .withMessage('lng must be between -180 and 180')
+    .toFloat()
+    .custom((_, { req }) => {
+      if (req.query.lat === undefined || req.query.lat === '') {
+        throw new Error('Both lat and lng are required for geospatial filtering');
+      }
+      return true;
+    }),
+  query('radiusKm')
+    .optional({ values: 'falsy' })
+    .isFloat({ min: 0.5, max: 200 })
+    .withMessage('radiusKm must be between 0.5 and 200')
+    .toFloat(),
+  ...COMMON_DISCOVERY_FILTERS,
+];
+
+export const nearbyHostelsValidator = [
+  query('lat')
+    .notEmpty()
+    .withMessage('lat is required')
+    .isFloat({ min: -90, max: 90 })
+    .withMessage('lat must be between -90 and 90')
+    .toFloat(),
+  query('lng')
+    .notEmpty()
+    .withMessage('lng is required')
+    .isFloat({ min: -180, max: 180 })
+    .withMessage('lng must be between -180 and 180')
+    .toFloat(),
+  query('radiusKm')
+    .optional({ values: 'falsy' })
+    .isFloat({ min: 0.5, max: 200 })
+    .withMessage('radiusKm must be between 0.5 and 200')
+    .toFloat(),
+  ...COMMON_DISCOVERY_FILTERS,
 ];
 
 export const adminHostelsQueryValidator = [

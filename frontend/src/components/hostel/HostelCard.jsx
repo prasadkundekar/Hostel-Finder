@@ -173,11 +173,18 @@ const HostelCard = ({ hostel, initialFavorited = false, onFavoriteChange }) => {
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 text-surface-500 dark:text-surface-400 text-xs mb-3.5">
-            <HiOutlineLocationMarker className="w-4 h-4 shrink-0 text-surface-400" />
-            <span className="line-clamp-1">
-              {hostel.address?.street}, {hostel.address?.city}
-            </span>
+          <div className="flex items-center justify-between gap-2 text-surface-500 dark:text-surface-400 text-xs mb-3.5">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <HiOutlineLocationMarker className="w-4 h-4 shrink-0 text-surface-400" />
+              <span className="line-clamp-1">
+                {hostel.address?.street}, {hostel.address?.city}
+              </span>
+            </div>
+            {typeof hostel.distanceKm === 'number' && (
+              <span className="shrink-0 px-2 py-0.5 rounded-md bg-primary-50 dark:bg-primary-900/20 text-primary-700 dark:text-primary-300 font-semibold text-[11px]">
+                {hostel.distanceKm} km
+              </span>
+            )}
           </div>
 
           {/* Amenities */}

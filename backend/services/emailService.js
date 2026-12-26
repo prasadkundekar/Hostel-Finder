@@ -3,32 +3,143 @@ import env from '../config/env.js';
 import logger from '../utils/logger.js';
 
 let transporter = null;
+let transportFactory = nodemailer.createTransport.bind(nodemailer);
+let testSmtpOverride = null;
 const testOutbox = [];
+
+const getSmtpConfig = () => {
+  if (env.isTest) {
+    return (
+      testSmtpOverride ||
+      Object.freeze({
+        ...env.smtp,
+        enabled: false,
+        host: '',
+        user: '',
+        pass: '',
+      })
+    );
+  }
+  return env.smtp;
+};
+
+const sanitizeErrorMessage = (message = '') =>
+  String(message)
+    .replace(/https?:\/\/[^\s]+/gi, '[REDACTED_URL]')
+    .replace(/(token|password|pass)=([^&\s]+)/gi, '$1=[REDACTED]')
+    .slice(0, 300);
+
+const getSmtpDiagnostics = (error) => {
+  if (!error) return {};
+  return {
+    ...(error.code ? { code: error.code } : {}),
+    ...(error.errno ? { errno: error.errno } : {}),
+    ...(error.syscall ? { syscall: error.syscall } : {}),
+    ...(error.command ? { command: error.command } : {}),
+    ...(error.responseCode ? { responseCode: error.responseCode } : {}),
+    error: sanitizeErrorMessage(error.message || 'Unknown email transport error'),
+  };
+};
+
+const getConfigWarnings = (smtp = getSmtpConfig()) => {
+  const warnings = [];
+  if (!smtp.enabled) {
+    warnings.push('SMTP_HOST is not set in backend/.env; using jsonTransport sandbox (real emails are not sent).');
+    return warnings;
+  }
+
+  const hasUser = Boolean(smtp.user);
+  const hasPass = Boolean(smtp.pass);
+  if (hasUser !== hasPass) {
+    warnings.push('Incomplete SMTP credentials: set both SMTP_USER and SMTP_PASS in backend/.env.');
+  }
+
+  if (smtp.port === 465 && !smtp.secure) {
+    warnings.push('SMTP_PORT=465 usually requires SMTP_SECURE=true (SMTPS).');
+  } else if (smtp.port === 587 && smtp.secure) {
+    warnings.push('SMTP_PORT=587 usually requires SMTP_SECURE=false (STARTTLS).');
+  }
+
+  return warnings;
+};
 
 const getTransporter = () => {
   if (transporter) return transporter;
+  const smtp = getSmtpConfig();
 
-  if (env.smtp.enabled) {
-    transporter = nodemailer.createTransport({
-      host: env.smtp.host,
-      port: env.smtp.port,
-      secure: env.smtp.secure,
-      ...(env.smtp.user
+  if (smtp.enabled) {
+    transporter = transportFactory({
+      host: smtp.host,
+      port: smtp.port,
+      secure: smtp.secure,
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 15000,
+      ...(smtp.user || smtp.pass
         ? {
             auth: {
-              user: env.smtp.user,
-              pass: env.smtp.pass,
+              user: smtp.user,
+              pass: smtp.pass,
             },
           }
         : {}),
     });
   } else {
-    transporter = nodemailer.createTransport({
+    transporter = transportFactory({
       jsonTransport: true,
     });
   }
 
   return transporter;
+};
+
+export const resetEmailTransporter = () => {
+  transporter = null;
+};
+
+export const setEmailTestConfig = ({ factory, smtp } = {}) => {
+  if (!env.isTest) return;
+  transportFactory = factory || nodemailer.createTransport.bind(nodemailer);
+  testSmtpOverride = smtp ? Object.freeze({ ...env.smtp, ...smtp }) : null;
+  transporter = null;
+};
+
+export const verifyEmailTransport = async () => {
+  const smtp = getSmtpConfig();
+  const warnings = getConfigWarnings(smtp);
+  for (const warning of warnings) {
+    logger.warn('Email configuration notice', { notice: warning });
+  }
+
+  if (!smtp.enabled) {
+    return {
+      ok: false,
+      mode: 'json_sandbox',
+      reason: 'SMTP_HOST is not configured',
+    };
+  }
+
+  try {
+    const client = getTransporter();
+    await client.verify();
+    logger.info('SMTP transport verified and ready', {
+      host: smtp.host,
+      port: smtp.port,
+      secure: smtp.secure,
+      authConfigured: Boolean(smtp.user && smtp.pass),
+    });
+    return { ok: true, mode: 'smtp' };
+  } catch (error) {
+    const diagnostics = getSmtpDiagnostics(error);
+    logger.error('SMTP transport verification failed', {
+      host: smtp.host,
+      port: smtp.port,
+      secure: smtp.secure,
+      authConfigured: Boolean(smtp.user && smtp.pass),
+      ...diagnostics,
+    });
+    return { ok: false, mode: 'smtp', ...diagnostics };
+  }
 };
 
 export const getTestOutbox = () => (env.isTest ? testOutbox : []);
@@ -39,27 +150,71 @@ export const clearTestOutbox = () => {
 };
 
 const sendEmail = async ({ to, subject, text, html, meta = {} }) => {
+  const smtp = getSmtpConfig();
+  const template = meta.template || 'generic';
+  const transport = smtp.enabled ? 'smtp' : 'json_sandbox';
   const client = getTransporter();
-  const info = await client.sendMail({
-    from: env.smtp.from,
-    to,
-    subject,
-    text,
-    html,
-  });
 
-  if (env.isTest) {
-    testOutbox.push({ to, subject, text, html, ...meta });
+  try {
+    const info = await client.sendMail({
+      from: smtp.from,
+      to,
+      subject,
+      text,
+      html,
+    });
+
+    if (env.isTest) {
+      testOutbox.push({ to, subject, text, html, ...meta });
+    }
+
+    if (
+      smtp.enabled &&
+      Array.isArray(info.rejected) &&
+      info.rejected.length > 0 &&
+      (!Array.isArray(info.accepted) || info.accepted.length === 0)
+    ) {
+      const rejectError = new Error('SMTP server rejected all recipients');
+      rejectError.code = 'ERECIPIENTREJECTED';
+      throw rejectError;
+    }
+
+    // Never log passwords, tokens, reset links, or email body contents
+    if (smtp.enabled) {
+      logger.info('Transactional email sent via SMTP', {
+        template,
+        transport,
+        host: smtp.host,
+        port: smtp.port,
+        messageId: info.messageId,
+        acceptedCount: Array.isArray(info.accepted) ? info.accepted.length : 0,
+        rejectedCount: Array.isArray(info.rejected) ? info.rejected.length : 0,
+      });
+    } else {
+      logger.warn('Transactional email simulated via jsonTransport (not delivered externally)', {
+        template,
+        transport,
+        messageId: info.messageId,
+        hint: 'Set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, and EMAIL_FROM in backend/.env',
+      });
+    }
+
+    return info;
+  } catch (error) {
+    logger.error('Transactional email delivery failed', {
+      template,
+      transport,
+      ...(smtp.enabled
+        ? {
+            host: smtp.host,
+            port: smtp.port,
+            secure: smtp.secure,
+          }
+        : {}),
+      ...getSmtpDiagnostics(error),
+    });
+    throw error;
   }
-
-  // Never log tokens, reset links, or sensitive email body contents
-  logger.info('Transactional email dispatched', {
-    template: meta.template || 'generic',
-    transport: env.smtp.enabled ? 'smtp' : 'json_sandbox',
-    messageId: info.messageId,
-  });
-
-  return info;
 };
 
 export const sendVerificationEmail = async ({ to, name, token }) => {

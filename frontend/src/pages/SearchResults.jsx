@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import {
   HiOutlineSearch,
@@ -6,13 +6,20 @@ import {
   HiOutlineX,
   HiOutlineScale,
   HiOutlineOfficeBuilding,
+  HiOutlineLocationMarker,
+  HiOutlineViewGrid,
+  HiOutlineMap,
+  HiOutlineViewBoards,
 } from 'react-icons/hi';
 import { hostelService, favoriteService } from '../services';
 import { useAuth } from '../hooks/useAuth';
+import { useDebounce } from '../hooks/useDebounce';
 import HostelCard from '../components/hostel/HostelCard';
+import HostelMap from '../components/hostel/HostelMap';
 import { CardSkeleton, EmptyState, Pagination, Alert, Button } from '../components/common';
 import { getAmenityMeta } from '../utils/amenities';
 import { useCompareIds, clearCompareIds } from '../utils/compareStorage';
+import toast from 'react-hot-toast';
 
 const AMENITY_KEYS = [
   'wifi',
@@ -29,27 +36,73 @@ const AMENITY_KEYS = [
   'attached_bathroom',
 ];
 
+const CITY_COORDS = [
+  { label: 'Pune', lat: 18.5204, lng: 73.8567 },
+  { label: 'Mumbai', lat: 19.076, lng: 72.8777 },
+  { label: 'Bangalore', lat: 12.9716, lng: 77.5946 },
+  { label: 'Delhi', lat: 28.6139, lng: 77.209 },
+  { label: 'Hyderabad', lat: 17.385, lng: 78.4867 },
+];
+
 const parseFiltersFromParams = (params) => ({
   search: params.get('q') || params.get('search') || '',
   type: params.get('type') || '',
+  roomType: params.get('roomType') || '',
   city: params.get('city') || '',
+  locality: params.get('locality') || '',
   minPrice: params.get('minPrice') || '',
   maxPrice: params.get('maxPrice') || '',
   amenities: params.get('amenities')?.split(',').filter(Boolean) || [],
   rating: params.get('rating') || '',
-  sort: params.get('sort') || '-rating',
+  available: params.get('available') === 'true',
+  lat: params.get('lat') || '',
+  lng: params.get('lng') || '',
+  radiusKm: params.get('radiusKm') || '10',
+  view: params.get('view') || 'grid',
+  sort: params.get('sort') || (params.get('lat') && params.get('lng') ? 'distance' : '-rating'),
   page: Math.max(1, Number(params.get('page')) || 1),
 });
+
+const buildQueryParams = (parsed) => {
+  const params = {
+    page: parsed.page,
+    limit: 12,
+    sort: parsed.sort,
+  };
+  if (parsed.search) params.search = parsed.search;
+  if (parsed.type) params.type = parsed.type;
+  if (parsed.roomType) params.roomType = parsed.roomType;
+  if (parsed.city) params.city = parsed.city;
+  if (parsed.locality) params.locality = parsed.locality;
+  if (parsed.minPrice) params.minPrice = parsed.minPrice;
+  if (parsed.maxPrice) params.maxPrice = parsed.maxPrice;
+  if (parsed.amenities.length) params.amenities = parsed.amenities.join(',');
+  if (parsed.rating) params.rating = parsed.rating;
+  if (parsed.available) params.available = true;
+  if (parsed.lat && parsed.lng) {
+    params.lat = parsed.lat;
+    params.lng = parsed.lng;
+    params.radiusKm = parsed.radiusKm || '10';
+  }
+  return params;
+};
 
 const SearchResults = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
   const compareIds = useCompareIds();
 
-  const [filters, setFilters] = useState(() => parseFiltersFromParams(searchParams));
+  const searchKey = searchParams.toString();
+  const urlFilters = useMemo(() => parseFiltersFromParams(new URLSearchParams(searchKey)), [searchKey]);
+
+  const [draftFilters, setDraftFilters] = useState(urlFilters);
+  const [searchInput, setSearchInput] = useState(urlFilters.search);
+  const debouncedSearch = useDebounce(searchInput, 350);
+
   const [hostels, setHostels] = useState([]);
   const [favoriteIds, setFavoriteIds] = useState(() => new Set());
   const [loading, setLoading] = useState(true);
+  const [locating, setLocating] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
@@ -60,72 +113,87 @@ const SearchResults = () => {
       const sp = new URLSearchParams();
       if (next.search) sp.set('q', next.search);
       if (next.type) sp.set('type', next.type);
+      if (next.roomType) sp.set('roomType', next.roomType);
       if (next.city) sp.set('city', next.city);
+      if (next.locality) sp.set('locality', next.locality);
       if (next.minPrice) sp.set('minPrice', next.minPrice);
       if (next.maxPrice) sp.set('maxPrice', next.maxPrice);
       if (next.amenities?.length) sp.set('amenities', next.amenities.join(','));
       if (next.rating) sp.set('rating', next.rating);
-      if (next.sort && next.sort !== '-rating') sp.set('sort', next.sort);
+      if (next.available) sp.set('available', 'true');
+      if (next.lat && next.lng) {
+        sp.set('lat', String(next.lat));
+        sp.set('lng', String(next.lng));
+        if (next.radiusKm && next.radiusKm !== '10') sp.set('radiusKm', String(next.radiusKm));
+      }
+      if (next.view && next.view !== 'grid') sp.set('view', next.view);
+      const defaultSort = next.lat && next.lng ? 'distance' : '-rating';
+      if (next.sort && next.sort !== defaultSort) sp.set('sort', next.sort);
       if (next.page && next.page > 1) sp.set('page', String(next.page));
       setSearchParams(sp, { replace: true });
     },
     [setSearchParams]
   );
 
-  const loadResults = useCallback((activeFilters) => {
-    const params = {
-      page: activeFilters.page,
-      limit: 12,
-      sort: activeFilters.sort,
-    };
-    if (activeFilters.search) params.search = activeFilters.search;
-    if (activeFilters.type) params.type = activeFilters.type;
-    if (activeFilters.city) params.city = activeFilters.city;
-    if (activeFilters.minPrice) params.minPrice = activeFilters.minPrice;
-    if (activeFilters.maxPrice) params.maxPrice = activeFilters.maxPrice;
-    if (activeFilters.amenities.length) params.amenities = activeFilters.amenities.join(',');
-    if (activeFilters.rating) params.rating = activeFilters.rating;
+  // Sync debounced search input into URL params cleanly
+  useEffect(() => {
+    const trimmed = debouncedSearch.trim();
+    if (trimmed === urlFilters.search) return;
+    syncUrlParams({ ...urlFilters, search: trimmed, page: 1 });
+  }, [debouncedSearch, urlFilters, syncUrlParams]);
 
-    setErrorMsg('');
-    return hostelService
-      .getAll(params)
-      .then(({ data }) => {
-        setHostels(data.hostels || []);
-        setTotal(data.total || 0);
-        setTotalPages(data.totalPages || 0);
-      })
-      .catch((err) => {
-        setErrorMsg(err.response?.data?.message || 'Unable to load hostels right now.');
-      })
-      .finally(() => setLoading(false));
+  const fetchHostelsForFilters = useCallback((parsed) => {
+    const params = buildQueryParams(parsed);
+    const request =
+      parsed.lat && parsed.lng && parsed.sort === 'distance'
+        ? hostelService.getNearby(params)
+        : hostelService.getAll(params);
+    return request;
   }, []);
 
-  // Respond when URL query changes (e.g., from Navbar or Homepage links)
-  const searchKey = searchParams.toString();
-  useEffect(() => {
-    const parsed = parseFiltersFromParams(new URLSearchParams(searchKey));
-    let active = true;
-    const params = { page: parsed.page, limit: 12, sort: parsed.sort };
-    if (parsed.search) params.search = parsed.search;
-    if (parsed.type) params.type = parsed.type;
-    if (parsed.city) params.city = parsed.city;
-    if (parsed.minPrice) params.minPrice = parsed.minPrice;
-    if (parsed.maxPrice) params.maxPrice = parsed.maxPrice;
-    if (parsed.amenities.length) params.amenities = parsed.amenities.join(',');
-    if (parsed.rating) params.rating = parsed.rating;
+  const loadResults = useCallback(
+    (activeFilters) => {
+      setErrorMsg('');
+      setLoading(true);
+      return fetchHostelsForFilters(activeFilters)
+        .then(({ data }) => {
+          setHostels(data.hostels || []);
+          setTotal(data.total || 0);
+          setTotalPages(data.totalPages || 0);
+        })
+        .catch((err) => {
+          setErrorMsg(
+            err.response?.data?.errors?.[0]?.message ||
+              err.response?.data?.message ||
+              'Unable to load hostels right now.'
+          );
+        })
+        .finally(() => setLoading(false));
+    },
+    [fetchHostelsForFilters]
+  );
 
-    hostelService
-      .getAll(params)
+  // Fetch when URL query string changes
+  useEffect(() => {
+    let active = true;
+    fetchHostelsForFilters(urlFilters)
       .then(({ data }) => {
         if (!active) return;
-        setFilters(parsed);
+        setDraftFilters(urlFilters);
+        setSearchInput(urlFilters.search);
         setErrorMsg('');
         setHostels(data.hostels || []);
         setTotal(data.total || 0);
         setTotalPages(data.totalPages || 0);
       })
       .catch((err) => {
-        if (active) setErrorMsg(err.response?.data?.message || 'Unable to load hostels right now.');
+        if (active) {
+          setErrorMsg(
+            err.response?.data?.errors?.[0]?.message ||
+              err.response?.data?.message ||
+              'Unable to load hostels right now.'
+          );
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -134,7 +202,7 @@ const SearchResults = () => {
     return () => {
       active = false;
     };
-  }, [searchKey]);
+  }, [urlFilters, fetchHostelsForFilters]);
 
   useEffect(() => {
     if (!user) return;
@@ -153,17 +221,47 @@ const SearchResults = () => {
 
   const applyAndFetch = (nextFilters) => {
     setLoading(true);
-    setFilters(nextFilters);
+    setDraftFilters(nextFilters);
     syncUrlParams(nextFilters);
   };
 
-  const handleSearch = (e) => {
+  const handleSearchSubmit = (e) => {
     e.preventDefault();
-    applyAndFetch({ ...filters, page: 1 });
+    applyAndFetch({ ...draftFilters, search: searchInput.trim(), page: 1 });
+  };
+
+  const handleUseMyLocation = () => {
+    if (!navigator.geolocation) {
+      toast.error('Geolocation is not supported by your browser');
+      return;
+    }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setLocating(false);
+        const lat = position.coords.latitude.toFixed(5);
+        const lng = position.coords.longitude.toFixed(5);
+        applyAndFetch({
+          ...urlFilters,
+          lat,
+          lng,
+          radiusKm: urlFilters.radiusKm || '10',
+          sort: 'distance',
+          view: urlFilters.view === 'grid' ? 'split' : urlFilters.view,
+          page: 1,
+        });
+        toast.success('Showing hostels near your location');
+      },
+      () => {
+        setLocating(false);
+        toast.error('Unable to access location. Try selecting a city preset in Filters.');
+      },
+      { timeout: 8000 }
+    );
   };
 
   const toggleAmenity = (amenity) => {
-    setFilters((prev) => ({
+    setDraftFilters((prev) => ({
       ...prev,
       amenities: prev.amenities.includes(amenity)
         ? prev.amenities.filter((a) => a !== amenity)
@@ -175,49 +273,101 @@ const SearchResults = () => {
     const reset = {
       search: '',
       type: '',
+      roomType: '',
       city: '',
+      locality: '',
       minPrice: '',
       maxPrice: '',
       amenities: [],
       rating: '',
+      available: false,
+      lat: '',
+      lng: '',
+      radiusKm: '10',
+      view: urlFilters.view,
       sort: '-rating',
       page: 1,
     };
+    setSearchInput('');
     setShowFilters(false);
     applyAndFetch(reset);
   };
 
+  const hasGeo = Boolean(urlFilters.lat && urlFilters.lng);
+
   const activeFilterCount =
-    [filters.type, filters.city, filters.minPrice, filters.maxPrice, filters.rating].filter(Boolean)
-      .length + filters.amenities.length;
+    [
+      urlFilters.type,
+      urlFilters.roomType,
+      urlFilters.city,
+      urlFilters.locality,
+      urlFilters.minPrice,
+      urlFilters.maxPrice,
+      urlFilters.rating,
+      urlFilters.available ? 'available' : '',
+      hasGeo ? 'geo' : '',
+    ].filter(Boolean).length + urlFilters.amenities.length;
+
+  const mapCenter = hasGeo
+    ? { lat: Number(urlFilters.lat), lng: Number(urlFilters.lng) }
+    : null;
 
   return (
     <div className="min-h-screen pt-20 pb-20 bg-surface-50 dark:bg-surface-950">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
         {/* Page Header */}
-        <div className="mb-6">
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-surface-900 dark:text-white">
-            Explore Student Hostels
-          </h1>
-          <p className="text-sm text-surface-500 dark:text-surface-400 mt-1">
-            Filter by city, room pricing, rating, and amenities to find the right stay.
-          </p>
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-6">
+          <div>
+            <h1 className="font-display text-2xl sm:text-3xl font-bold text-surface-900 dark:text-white">
+              Explore Student Hostels
+            </h1>
+            <p className="text-sm text-surface-500 dark:text-surface-400 mt-1">
+              Search by name, city, college, or locality, compare prices, and view properties on the map.
+            </p>
+          </div>
+
+          {/* View Mode Toggle */}
+          <div className="inline-flex items-center p-1 rounded-xl border border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-900 self-start">
+            {[
+              { id: 'grid', label: 'Grid', icon: HiOutlineViewGrid },
+              { id: 'split', label: 'Split', icon: HiOutlineViewBoards },
+              { id: 'map', label: 'Map', icon: HiOutlineMap },
+            ].map((mode) => {
+              const Icon = mode.icon;
+              const active = urlFilters.view === mode.id;
+              return (
+                <button
+                  key={mode.id}
+                  type="button"
+                  onClick={() => syncUrlParams({ ...urlFilters, view: mode.id })}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                    active
+                      ? 'bg-primary-600 text-white shadow-xs'
+                      : 'text-surface-600 dark:text-surface-300 hover:bg-surface-50 dark:hover:bg-surface-800'
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                  {mode.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        {/* Search & Sort Controls */}
+        {/* Search, Nearby & Sort Controls */}
         <div className="flex flex-col lg:flex-row gap-3 mb-5">
-          <form onSubmit={handleSearch} className="flex-1 flex flex-col sm:flex-row gap-2.5">
+          <form onSubmit={handleSearchSubmit} className="flex-1 flex flex-col sm:flex-row gap-2.5">
             <div className="flex-1 relative">
               <HiOutlineSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 w-5 h-5 text-surface-400" />
               <label htmlFor="search-query" className="sr-only">
-                Search hostels, cities, or descriptions
+                Search hostels, cities, or localities
               </label>
               <input
                 id="search-query"
                 type="text"
-                value={filters.search}
-                onChange={(e) => setFilters({ ...filters, search: e.target.value })}
-                placeholder="Search hostel name, locality, or city..."
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Search hostel name, street, college, or city..."
                 className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-surface-300 dark:border-surface-700 bg-white dark:bg-surface-900 text-sm text-surface-900 dark:text-white focus:border-primary-600 focus:ring-2 focus:ring-primary-500/20 focus:outline-none"
               />
             </div>
@@ -226,7 +376,19 @@ const SearchResults = () => {
             </Button>
           </form>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Button
+              type="button"
+              variant={hasGeo ? 'primary' : 'outline'}
+              size="md"
+              isLoading={locating}
+              onClick={handleUseMyLocation}
+              className="py-2.5"
+            >
+              <HiOutlineLocationMarker className="w-4 h-4" />
+              Near Me
+            </Button>
+
             <button
               type="button"
               onClick={() => setShowFilters(!showFilters)}
@@ -251,23 +413,24 @@ const SearchResults = () => {
             </label>
             <select
               id="sort-select"
-              value={filters.sort}
-              onChange={(e) => applyAndFetch({ ...filters, sort: e.target.value, page: 1 })}
+              value={urlFilters.sort}
+              onChange={(e) => applyAndFetch({ ...urlFilters, sort: e.target.value, page: 1 })}
               className="px-3.5 py-2.5 rounded-xl border border-surface-300 dark:border-surface-700 bg-white dark:bg-surface-900 text-sm font-medium text-surface-700 dark:text-surface-200 focus:border-primary-600 focus:outline-none"
             >
+              {hasGeo && <option value="distance">Nearest First</option>}
               <option value="-rating">Top Rated</option>
+              <option value="popularity">Most Popular</option>
+              <option value="price_asc">Price: Low to High</option>
+              <option value="price_desc">Price: High to Low</option>
               <option value="-createdAt">Newest First</option>
-              <option value="roomTypes.price">Price: Low to High</option>
-              <option value="-roomTypes.price">Price: High to Low</option>
-              <option value="-reviewCount">Most Reviewed</option>
             </select>
           </div>
         </div>
 
         {/* Expandable Filters Panel */}
         {showFilters && (
-          <div className="mb-6 p-6 rounded-2xl bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-xs">
-            <div className="flex items-center justify-between mb-4">
+          <div className="mb-6 p-6 rounded-2xl bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-800 shadow-xs space-y-5">
+            <div className="flex items-center justify-between">
               <h2 className="font-display font-bold text-base text-surface-900 dark:text-white">
                 Filter Hostels
               </h2>
@@ -280,16 +443,29 @@ const SearchResults = () => {
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-surface-600 dark:text-surface-300 mb-1.5">
                   City
                 </label>
                 <input
                   type="text"
-                  value={filters.city}
-                  onChange={(e) => setFilters({ ...filters, city: e.target.value })}
+                  value={draftFilters.city}
+                  onChange={(e) => setDraftFilters({ ...draftFilters, city: e.target.value })}
                   placeholder="e.g. Pune"
+                  className="w-full px-3 py-2 rounded-xl border border-surface-300 dark:border-surface-700 bg-surface-50 dark:bg-surface-800 text-sm text-surface-900 dark:text-white focus:border-primary-600 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-surface-600 dark:text-surface-300 mb-1.5">
+                  Locality / College Area
+                </label>
+                <input
+                  type="text"
+                  value={draftFilters.locality}
+                  onChange={(e) => setDraftFilters({ ...draftFilters, locality: e.target.value })}
+                  placeholder="e.g. Koregaon Park, FC Road"
                   className="w-full px-3 py-2 rounded-xl border border-surface-300 dark:border-surface-700 bg-surface-50 dark:bg-surface-800 text-sm text-surface-900 dark:text-white focus:border-primary-600 focus:outline-none"
                 />
               </div>
@@ -299,8 +475,8 @@ const SearchResults = () => {
                   Hostel Type
                 </label>
                 <select
-                  value={filters.type}
-                  onChange={(e) => setFilters({ ...filters, type: e.target.value })}
+                  value={draftFilters.type}
+                  onChange={(e) => setDraftFilters({ ...draftFilters, type: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl border border-surface-300 dark:border-surface-700 bg-surface-50 dark:bg-surface-800 text-sm text-surface-900 dark:text-white focus:border-primary-600 focus:outline-none"
                 >
                   <option value="">All Types</option>
@@ -312,13 +488,30 @@ const SearchResults = () => {
 
               <div>
                 <label className="block text-xs font-semibold text-surface-600 dark:text-surface-300 mb-1.5">
+                  Room Sharing
+                </label>
+                <select
+                  value={draftFilters.roomType}
+                  onChange={(e) => setDraftFilters({ ...draftFilters, roomType: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-surface-300 dark:border-surface-700 bg-surface-50 dark:bg-surface-800 text-sm text-surface-900 dark:text-white focus:border-primary-600 focus:outline-none"
+                >
+                  <option value="">Any Room Type</option>
+                  <option value="single">Single</option>
+                  <option value="double">Double</option>
+                  <option value="triple">Triple</option>
+                  <option value="dormitory">Dormitory</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-surface-600 dark:text-surface-300 mb-1.5">
                   Min Price (₹/mo)
                 </label>
                 <input
                   type="number"
                   min={0}
-                  value={filters.minPrice}
-                  onChange={(e) => setFilters({ ...filters, minPrice: e.target.value })}
+                  value={draftFilters.minPrice}
+                  onChange={(e) => setDraftFilters({ ...draftFilters, minPrice: e.target.value })}
                   placeholder="0"
                   className="w-full px-3 py-2 rounded-xl border border-surface-300 dark:border-surface-700 bg-surface-50 dark:bg-surface-800 text-sm text-surface-900 dark:text-white focus:border-primary-600 focus:outline-none"
                 />
@@ -331,8 +524,8 @@ const SearchResults = () => {
                 <input
                   type="number"
                   min={0}
-                  value={filters.maxPrice}
-                  onChange={(e) => setFilters({ ...filters, maxPrice: e.target.value })}
+                  value={draftFilters.maxPrice}
+                  onChange={(e) => setDraftFilters({ ...draftFilters, maxPrice: e.target.value })}
                   placeholder="25000"
                   className="w-full px-3 py-2 rounded-xl border border-surface-300 dark:border-surface-700 bg-surface-50 dark:bg-surface-800 text-sm text-surface-900 dark:text-white focus:border-primary-600 focus:outline-none"
                 />
@@ -343,8 +536,8 @@ const SearchResults = () => {
                   Minimum Rating
                 </label>
                 <select
-                  value={filters.rating}
-                  onChange={(e) => setFilters({ ...filters, rating: e.target.value })}
+                  value={draftFilters.rating}
+                  onChange={(e) => setDraftFilters({ ...draftFilters, rating: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl border border-surface-300 dark:border-surface-700 bg-surface-50 dark:bg-surface-800 text-sm text-surface-900 dark:text-white focus:border-primary-600 focus:outline-none"
                 >
                   <option value="">Any rating</option>
@@ -352,6 +545,61 @@ const SearchResults = () => {
                   <option value="3">3.0+ stars</option>
                   <option value="2">2.0+ stars</option>
                 </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-surface-600 dark:text-surface-300 mb-1.5">
+                  Search Radius
+                </label>
+                <select
+                  value={draftFilters.radiusKm}
+                  onChange={(e) => setDraftFilters({ ...draftFilters, radiusKm: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-surface-300 dark:border-surface-700 bg-surface-50 dark:bg-surface-800 text-sm text-surface-900 dark:text-white focus:border-primary-600 focus:outline-none"
+                >
+                  <option value="3">Within 3 km</option>
+                  <option value="5">Within 5 km</option>
+                  <option value="10">Within 10 km</option>
+                  <option value="25">Within 25 km</option>
+                  <option value="50">Within 50 km</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Availability Toggle & Quick Geo Presets */}
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pt-2">
+              <label className="inline-flex items-center gap-2.5 cursor-pointer text-sm font-medium text-surface-700 dark:text-surface-200">
+                <input
+                  type="checkbox"
+                  checked={Boolean(draftFilters.available)}
+                  onChange={(e) => setDraftFilters({ ...draftFilters, available: e.target.checked })}
+                  className="w-4 h-4 rounded border-surface-300 text-primary-600 focus:ring-primary-500"
+                />
+                Show hostels with available beds only
+              </label>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold text-surface-500">Nearby Hub:</span>
+                {CITY_COORDS.map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() =>
+                      setDraftFilters((prev) => ({
+                        ...prev,
+                        lat: String(preset.lat),
+                        lng: String(preset.lng),
+                        sort: 'distance',
+                      }))
+                    }
+                    className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors ${
+                      String(draftFilters.lat) === String(preset.lat)
+                        ? 'border-primary-600 bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300'
+                        : 'border-surface-200 dark:border-surface-700 text-surface-600 dark:text-surface-300 hover:border-surface-400'
+                    }`}
+                  >
+                    {preset.label} Center
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -363,7 +611,7 @@ const SearchResults = () => {
                 {AMENITY_KEYS.map((key) => {
                   const meta = getAmenityMeta(key);
                   const Icon = meta.icon;
-                  const selected = filters.amenities.includes(key);
+                  const selected = draftFilters.amenities.includes(key);
                   return (
                     <button
                       key={key}
@@ -383,15 +631,23 @@ const SearchResults = () => {
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-3 mt-5 pt-4 border-t border-surface-100 dark:border-surface-800">
+            <div className="flex items-center justify-end gap-3 pt-4 border-t border-surface-100 dark:border-surface-800">
               <Button variant="outline" size="sm" onClick={() => setShowFilters(false)}>
                 Close
               </Button>
               <Button
                 size="sm"
                 onClick={() => {
+                  if (
+                    draftFilters.minPrice &&
+                    draftFilters.maxPrice &&
+                    Number(draftFilters.minPrice) > Number(draftFilters.maxPrice)
+                  ) {
+                    toast.error('Min price cannot exceed max price');
+                    return;
+                  }
                   setShowFilters(false);
-                  applyAndFetch({ ...filters, page: 1 });
+                  applyAndFetch({ ...draftFilters, search: searchInput.trim(), page: 1 });
                 }}
               >
                 Apply Filters
@@ -403,55 +659,111 @@ const SearchResults = () => {
         {/* Active Filter Chips */}
         {activeFilterCount > 0 && (
           <div className="flex flex-wrap items-center gap-2 mb-5">
-            {filters.city && (
+            {hasGeo && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary-50 dark:bg-primary-900/30 border border-primary-200 dark:border-primary-800 text-primary-700 dark:text-primary-300 text-xs font-semibold">
+                Within {urlFilters.radiusKm || 10} km of selected point
+                <button
+                  type="button"
+                  aria-label="Remove location filter"
+                  onClick={() =>
+                    applyAndFetch({
+                      ...urlFilters,
+                      lat: '',
+                      lng: '',
+                      sort: urlFilters.sort === 'distance' ? '-rating' : urlFilters.sort,
+                      page: 1,
+                    })
+                  }
+                >
+                  <HiOutlineX className="w-3.5 h-3.5" />
+                </button>
+              </span>
+            )}
+            {urlFilters.city && (
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-xs font-medium">
-                City: {filters.city}
+                City: {urlFilters.city}
                 <button
                   type="button"
                   aria-label="Remove city filter"
-                  onClick={() => applyAndFetch({ ...filters, city: '', page: 1 })}
+                  onClick={() => applyAndFetch({ ...urlFilters, city: '', page: 1 })}
                 >
                   <HiOutlineX className="w-3.5 h-3.5 text-surface-500" />
                 </button>
               </span>
             )}
-            {filters.type && (
+            {urlFilters.locality && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-xs font-medium">
+                Locality: {urlFilters.locality}
+                <button
+                  type="button"
+                  aria-label="Remove locality filter"
+                  onClick={() => applyAndFetch({ ...urlFilters, locality: '', page: 1 })}
+                >
+                  <HiOutlineX className="w-3.5 h-3.5 text-surface-500" />
+                </button>
+              </span>
+            )}
+            {urlFilters.type && (
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-xs font-medium capitalize">
-                Type: {filters.type}
+                Type: {urlFilters.type}
                 <button
                   type="button"
                   aria-label="Remove type filter"
-                  onClick={() => applyAndFetch({ ...filters, type: '', page: 1 })}
+                  onClick={() => applyAndFetch({ ...urlFilters, type: '', page: 1 })}
                 >
                   <HiOutlineX className="w-3.5 h-3.5 text-surface-500" />
                 </button>
               </span>
             )}
-            {(filters.minPrice || filters.maxPrice) && (
+            {urlFilters.roomType && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-xs font-medium capitalize">
+                Room: {urlFilters.roomType}
+                <button
+                  type="button"
+                  aria-label="Remove room type filter"
+                  onClick={() => applyAndFetch({ ...urlFilters, roomType: '', page: 1 })}
+                >
+                  <HiOutlineX className="w-3.5 h-3.5 text-surface-500" />
+                </button>
+              </span>
+            )}
+            {(urlFilters.minPrice || urlFilters.maxPrice) && (
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-xs font-medium">
-                Price: ₹{filters.minPrice || '0'} – ₹{filters.maxPrice || 'Any'}
+                Price: ₹{urlFilters.minPrice || '0'} – ₹{urlFilters.maxPrice || 'Any'}
                 <button
                   type="button"
                   aria-label="Remove price filter"
-                  onClick={() => applyAndFetch({ ...filters, minPrice: '', maxPrice: '', page: 1 })}
+                  onClick={() => applyAndFetch({ ...urlFilters, minPrice: '', maxPrice: '', page: 1 })}
                 >
                   <HiOutlineX className="w-3.5 h-3.5 text-surface-500" />
                 </button>
               </span>
             )}
-            {filters.rating && (
+            {urlFilters.rating && (
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-xs font-medium">
-                {filters.rating}+ Stars
+                {urlFilters.rating}+ Stars
                 <button
                   type="button"
                   aria-label="Remove rating filter"
-                  onClick={() => applyAndFetch({ ...filters, rating: '', page: 1 })}
+                  onClick={() => applyAndFetch({ ...urlFilters, rating: '', page: 1 })}
                 >
                   <HiOutlineX className="w-3.5 h-3.5 text-surface-500" />
                 </button>
               </span>
             )}
-            {filters.amenities.map((a) => (
+            {urlFilters.available && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-xs font-medium">
+                Available beds only
+                <button
+                  type="button"
+                  aria-label="Remove availability filter"
+                  onClick={() => applyAndFetch({ ...urlFilters, available: false, page: 1 })}
+                >
+                  <HiOutlineX className="w-3.5 h-3.5 text-surface-500" />
+                </button>
+              </span>
+            )}
+            {urlFilters.amenities.map((a) => (
               <span
                 key={a}
                 className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-700 text-xs font-medium"
@@ -462,8 +774,8 @@ const SearchResults = () => {
                   aria-label={`Remove ${a} filter`}
                   onClick={() =>
                     applyAndFetch({
-                      ...filters,
-                      amenities: filters.amenities.filter((x) => x !== a),
+                      ...urlFilters,
+                      amenities: urlFilters.amenities.filter((x) => x !== a),
                       page: 1,
                     })
                   }
@@ -480,7 +792,7 @@ const SearchResults = () => {
           <Alert variant="error" className="mb-6">
             <div className="flex items-center justify-between gap-4">
               <span>{errorMsg}</span>
-              <Button size="sm" variant="outline" onClick={() => loadResults(filters)}>
+              <Button size="sm" variant="outline" onClick={() => loadResults(urlFilters)}>
                 Retry
               </Button>
             </div>
@@ -494,7 +806,7 @@ const SearchResults = () => {
           </p>
         </div>
 
-        {/* Results Grid */}
+        {/* Results Area */}
         {loading ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
             {[...Array(8)].map((_, i) => (
@@ -505,10 +817,37 @@ const SearchResults = () => {
           <EmptyState
             icon={HiOutlineOfficeBuilding}
             title="No hostels match your filters"
-            description="Try widening your budget range, clearing some amenities, or searching another city."
+            description="Try widening your budget or search radius, clearing some amenities, or searching another locality."
             actionLabel="Clear Filters"
             action={clearFilters}
           />
+        ) : urlFilters.view === 'map' ? (
+          <HostelMap
+            hostels={hostels}
+            center={mapCenter}
+            radiusKm={hasGeo ? Number(urlFilters.radiusKm || 10) : null}
+            heightClass="h-[560px]"
+          />
+        ) : urlFilters.view === 'split' ? (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-5">
+              {hostels.map((hostel) => (
+                <HostelCard
+                  key={hostel._id}
+                  hostel={hostel}
+                  initialFavorited={favoriteIds.has(hostel._id)}
+                />
+              ))}
+            </div>
+            <div className="lg:col-span-5 lg:sticky lg:top-24">
+              <HostelMap
+                hostels={hostels}
+                center={mapCenter}
+                radiusKm={hasGeo ? Number(urlFilters.radiusKm || 10) : null}
+                heightClass="h-[540px]"
+              />
+            </div>
+          </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
             {hostels.map((hostel) => (
@@ -524,9 +863,9 @@ const SearchResults = () => {
         {/* Pagination */}
         {totalPages > 1 && (
           <Pagination
-            currentPage={filters.page}
+            currentPage={urlFilters.page}
             totalPages={totalPages}
-            onPageChange={(page) => applyAndFetch({ ...filters, page })}
+            onPageChange={(page) => applyAndFetch({ ...urlFilters, page })}
             className="mt-10"
           />
         )}

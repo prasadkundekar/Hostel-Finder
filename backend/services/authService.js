@@ -5,7 +5,9 @@ import generateToken from '../utils/generateToken.js';
 import { generateOpaqueToken, hashToken } from '../utils/cryptoTokens.js';
 import { sendPasswordResetEmail, sendVerificationEmail } from './emailService.js';
 import env from '../config/env.js';
+import { getDbStatus } from '../config/db.js';
 import ApiError from '../utils/apiError.js';
+import logger from '../utils/logger.js';
 
 const MAX_FAILED_LOGIN_ATTEMPTS = 5;
 const ACCOUNT_LOCK_MS = 15 * 60 * 1000;
@@ -236,17 +238,35 @@ export const getCurrentUser = async (userId) => {
 export const requestPasswordReset = async (email) => {
   const user = await User.findOne({ email });
 
-  if (user && user.isActive !== false) {
-    const { rawToken, tokenHash } = generateOpaqueToken(32);
-    user.resetPasswordToken = tokenHash;
-    user.resetPasswordExpire = new Date(Date.now() + RESET_TOKEN_TTL_MS);
-    await user.save({ validateBeforeSave: false });
+  if (!user || user.isActive === false) {
+    if (env.isDevelopment) {
+      logger.info('Password reset email skipped: no active matching account found', {
+        template: 'password_reset',
+        reason: !user ? 'user_not_found' : 'user_inactive',
+        inMemoryDb: getDbStatus().inMemory,
+      });
+    }
+    return {
+      message: 'If an account exists for that email, a password reset link has been sent.',
+    };
+  }
 
+  const { rawToken, tokenHash } = generateOpaqueToken(32);
+  user.resetPasswordToken = tokenHash;
+  user.resetPasswordExpire = new Date(Date.now() + RESET_TOKEN_TTL_MS);
+  await user.save({ validateBeforeSave: false });
+
+  try {
     await sendPasswordResetEmail({
       to: user.email,
       name: user.name,
       token: rawToken,
     });
+  } catch (error) {
+    user.resetPasswordToken = undefined;
+    user.resetPasswordExpire = undefined;
+    await user.save({ validateBeforeSave: false });
+    throw error;
   }
 
   return {

@@ -1,6 +1,7 @@
 import express from 'express';
 import {
   getHostels,
+  getNearbyHostels,
   getFeaturedHostels,
   getTrendingHostels,
   getHostel,
@@ -15,6 +16,7 @@ import { authorize, requireApprovedOwner } from '../middleware/authorize.js';
 import validate, { validateObjectId } from '../middleware/validate.js';
 import {
   listHostelsValidator,
+  nearbyHostelsValidator,
   adminHostelsQueryValidator,
   createHostelValidator,
   updateHostelValidator,
@@ -25,6 +27,7 @@ const router = express.Router();
 
 // Public routes
 router.get('/', listHostelsValidator, validate, getHostels);
+router.get('/nearby', nearbyHostelsValidator, validate, getNearbyHostels);
 router.get('/featured', getFeaturedHostels);
 router.get('/trending', getTrendingHostels);
 

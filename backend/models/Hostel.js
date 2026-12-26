@@ -61,6 +61,26 @@ const hostelSchema = new mongoose.Schema(
         lng: { type: Number, required: true },
       },
     },
+    location: {
+      type: {
+        type: String,
+        enum: ['Point'],
+      },
+      coordinates: {
+        type: [Number],
+        default: undefined,
+      },
+    },
+    startingPrice: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    highestPrice: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
     images: [
       {
         type: String,
@@ -144,8 +164,12 @@ hostelSchema.index({ type: 1 });
 hostelSchema.index({ rating: -1 });
 hostelSchema.index({ status: 1 });
 hostelSchema.index({ isFeatured: 1 });
+hostelSchema.index({ status: 1, 'address.city': 1, type: 1 });
+hostelSchema.index({ status: 1, rating: -1, reviewCount: -1 });
+hostelSchema.index({ status: 1, startingPrice: 1 });
+hostelSchema.index({ status: 1, createdAt: -1 });
 hostelSchema.index({ name: 'text', description: 'text', 'address.city': 'text' });
-hostelSchema.index({ 'address.coordinates': '2dsphere' });
+hostelSchema.index({ location: '2dsphere' }, { sparse: true });
 
 // Virtual for availability percentage
 hostelSchema.virtual('availabilityPercent').get(function () {
@@ -165,11 +189,37 @@ hostelSchema.virtual('maxPrice').get(function () {
   return Math.max(...this.roomTypes.map((r) => r.price));
 });
 
-// Generate slug before saving
+// Sync derived discovery fields and slug before saving
 hostelSchema.pre('save', function (next) {
   if (this.isModified('name')) {
     this.slug = slugify(this.name, { lower: true, strict: true }) + '-' + Date.now();
   }
+
+  if (Array.isArray(this.roomTypes) && this.roomTypes.length > 0) {
+    const prices = this.roomTypes.map((room) => Number(room.price) || 0);
+    this.startingPrice = Math.min(...prices);
+    this.highestPrice = Math.max(...prices);
+  } else {
+    this.startingPrice = 0;
+    this.highestPrice = 0;
+  }
+
+  const lat = Number(this.address?.coordinates?.lat);
+  const lng = Number(this.address?.coordinates?.lng);
+  if (
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lng >= -180 &&
+    lng <= 180
+  ) {
+    this.location = {
+      type: 'Point',
+      coordinates: [lng, lat],
+    };
+  }
+
   next();
 });
 

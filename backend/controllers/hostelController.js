@@ -10,6 +10,15 @@ export const getHostels = async (req, res, next) => {
   }
 };
 
+export const getNearbyHostels = async (req, res, next) => {
+  try {
+    const result = await hostelService.getNearbyHostels(req.query);
+    return sendSuccess(res, { data: result });
+  } catch (error) {
+    return next(error);
+  }
+};
+
 export const getFeaturedHostels = async (req, res, next) => {
   try {
     const hostels = await hostelService.getFeaturedHostels();

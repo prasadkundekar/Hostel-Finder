@@ -18,6 +18,7 @@ import {
 import { hostelService, reviewService, favoriteService, userService } from '../services';
 import { useAuth } from '../hooks/useAuth';
 import { Button, Badge, Card, Alert } from '../components/common';
+import HostelMap from '../components/hostel/HostelMap';
 import { HOSTEL_FALLBACK_IMAGE, resolveHostelImage, handleImageError } from '../utils/media';
 import { getAmenityMeta } from '../utils/amenities';
 import { toggleCompareId, useCompareIds } from '../utils/compareStorage';
@@ -374,6 +375,34 @@ const HostelDetails = () => {
                     </li>
                   ))}
                 </ul>
+              </Card>
+            )}
+
+            {/* Location & Map */}
+            {hostel.address?.coordinates?.lat !== undefined && (
+              <Card>
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
+                  <div>
+                    <h2 className="font-display text-lg font-bold text-surface-900 dark:text-white">
+                      Location &amp; Neighborhood
+                    </h2>
+                    <p className="text-sm text-surface-500 dark:text-surface-400 mt-0.5">
+                      {hostel.address.street}, {hostel.address.city}, {hostel.address.state} {hostel.address.pincode}
+                    </p>
+                  </div>
+                  <Link
+                    to={`/search?lat=${hostel.address.coordinates.lat}&lng=${hostel.address.coordinates.lng}&radiusKm=10&sort=distance&view=split`}
+                    className="text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline shrink-0"
+                  >
+                    Explore nearby hostels →
+                  </Link>
+                </div>
+                <HostelMap
+                  hostels={[hostel]}
+                  center={hostel.address.coordinates}
+                  zoom={15}
+                  heightClass="h-72"
+                />
               </Card>
             )}
 
