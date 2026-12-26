@@ -88,7 +88,7 @@ export const adminGetAllHostels = async (req, res, next) => {
 
 export const updateHostelStatus = async (req, res, next) => {
   try {
-    const hostel = await hostelService.adminUpdateHostelStatus(req.params.id, req.body);
+    const hostel = await hostelService.adminUpdateHostelStatus(req.params.id, req.body, req.user._id);
     return sendSuccess(res, { data: { hostel } });
   } catch (error) {
     return next(error);

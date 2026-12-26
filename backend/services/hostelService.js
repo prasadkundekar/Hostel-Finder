@@ -1,6 +1,7 @@
 import Hostel from '../models/Hostel.js';
 import ApiError from '../utils/apiError.js';
 import { escapeRegex } from '../utils/regex.js';
+import { recordAdminAudit } from '../utils/adminAudit.js';
 
 const PERMITTED_HOSTEL_FIELDS = [
   'name',
@@ -344,6 +345,17 @@ export const deleteHostel = async (user, id) => {
   }
 
   await Hostel.findByIdAndDelete(id);
+
+  if (isAdmin) {
+    await recordAdminAudit({
+      adminId: user._id,
+      action: 'hostel_deleted',
+      targetType: 'hostel',
+      targetId: hostel._id,
+      summary: `Deleted hostel "${hostel.name}" (${hostel.address?.city || ''})`,
+      metadata: { name: hostel.name },
+    });
+  }
 };
 
 export const adminListHostels = async (queryParams) => {
@@ -377,7 +389,7 @@ export const adminListHostels = async (queryParams) => {
   };
 };
 
-export const adminUpdateHostelStatus = async (id, { status, isVerified, isFeatured }) => {
+export const adminUpdateHostelStatus = async (id, { status, isVerified, isFeatured }, adminId = null) => {
   const update = { status };
   if (typeof isVerified === 'boolean') update.isVerified = isVerified;
   if (typeof isFeatured === 'boolean') update.isFeatured = isFeatured;
@@ -389,6 +401,17 @@ export const adminUpdateHostelStatus = async (id, { status, isVerified, isFeatur
 
   if (!hostel) {
     throw new ApiError(404, 'Hostel not found');
+  }
+
+  if (adminId) {
+    await recordAdminAudit({
+      adminId,
+      action: 'hostel_status_updated',
+      targetType: 'hostel',
+      targetId: hostel._id,
+      summary: `Updated "${hostel.name}" status to ${hostel.status}`,
+      metadata: { status: hostel.status, isVerified: hostel.isVerified, isFeatured: hostel.isFeatured },
+    });
   }
 
   return hostel;

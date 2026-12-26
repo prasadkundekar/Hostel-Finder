@@ -5,6 +5,7 @@ import Notification from '../models/Notification.js';
 import ApiError from '../utils/apiError.js';
 import { runWithOptionalTransaction } from '../utils/transaction.js';
 import { refundPaymentForBooking } from './paymentService.js';
+import { recordAdminAudit } from '../utils/adminAudit.js';
 
 const MS_PER_DAY = 1000 * 60 * 60 * 24;
 const MAX_STAY_DAYS = 365;
@@ -447,6 +448,17 @@ export const cancelBooking = async (user, bookingId, reason = '') => {
     });
   }
 
+  if (user.role === 'admin') {
+    await recordAdminAudit({
+      adminId: user._id,
+      action: 'booking_status_updated',
+      targetType: 'booking',
+      targetId: cancelled._id,
+      summary: `Admin cancelled booking ${cancelled.bookingReference || cancelled._id}`,
+      metadata: { previousStatus: existing.status, newStatus: 'cancelled' },
+    });
+  }
+
   return Booking.findById(cancelled._id)
     .populate('hostel', 'name images address')
     .populate('user', 'name email');
@@ -531,6 +543,17 @@ export const updateBookingStatus = async (user, bookingId, { status: targetStatu
 
     return updatedBooking;
   });
+
+  if (user.role === 'admin') {
+    await recordAdminAudit({
+      adminId: user._id,
+      action: 'booking_status_updated',
+      targetType: 'booking',
+      targetId: updated._id,
+      summary: `Admin updated booking ${updated.bookingReference || updated._id} to ${targetStatus}`,
+      metadata: { previousStatus: existing.status, newStatus: targetStatus },
+    });
+  }
 
   return Booking.findById(updated._id)
     .populate('hostel', 'name images address')

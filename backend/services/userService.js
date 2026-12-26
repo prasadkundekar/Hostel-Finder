@@ -5,6 +5,7 @@ import Favorite from '../models/Favorite.js';
 import Notification from '../models/Notification.js';
 import ApiError from '../utils/apiError.js';
 import { escapeRegex } from '../utils/regex.js';
+import { recordAdminAudit } from '../utils/adminAudit.js';
 
 export const updateProfile = async (userId, { name, phone, avatar }) => {
   const updates = {};
@@ -79,7 +80,8 @@ export const getOwnerApplications = async ({ page = 1, limit = 20, status = 'pen
   const boundedLimit = Math.min(Number(limit) || 20, 100);
   const currentPage = Number(page) || 1;
   const query = {
-    ownerStatus: status || { $in: ['pending', 'approved', 'rejected'] },
+    ownerStatus:
+      !status || status === 'all' ? { $in: ['pending', 'approved', 'rejected'] } : status,
   };
 
   const skip = (currentPage - 1) * boundedLimit;
@@ -138,6 +140,18 @@ export const reviewOwnerApplication = async (adminId, targetUserId, { status, re
         ? 'Congratulations! Your property owner account has been approved.'
         : `Your owner application was not approved.${rejectionReason ? ` Reason: ${rejectionReason}` : ''}`,
     data: { ownerStatus: user.ownerStatus },
+  });
+
+  await recordAdminAudit({
+    adminId,
+    action: status === 'approved' ? 'owner_application_approved' : 'owner_application_rejected',
+    targetType: 'user',
+    targetId: user._id,
+    summary: `${status === 'approved' ? 'Approved' : 'Rejected'} owner application for ${user.email}`,
+    metadata: {
+      businessName: user.ownerApplication?.businessName,
+      ...(rejectionReason ? { rejectionReason } : {}),
+    },
   });
 
   return user.toSafeJSON();
@@ -225,5 +239,14 @@ export const adminDeleteUser = async (adminId, targetUserId) => {
   }
 
   await User.findByIdAndDelete(targetUserId);
+
+  await recordAdminAudit({
+    adminId,
+    action: 'user_deleted',
+    targetType: 'user',
+    targetId: user._id,
+    summary: `Deleted ${user.role} account (${user.email})`,
+    metadata: { role: user.role, email: user.email },
+  });
 };
 

@@ -13,3 +13,4 @@ export { userService } from './userService';
 export { notificationService } from './notificationService';
 export { paymentService } from './paymentService';
 export { ownerService } from './ownerService';
+export { adminService } from './adminService';
