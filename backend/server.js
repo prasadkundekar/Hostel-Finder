@@ -1,7 +1,9 @@
+import http from 'http';
 import env from './config/env.js';
 import connectDB, { closeDB, mongoServer } from './config/db.js';
 import { seedDatabase } from './services/seedService.js';
 import { verifyEmailTransport } from './services/emailService.js';
+import { initSocketServer, closeSocketServer } from './utils/socket.js';
 import logger from './utils/logger.js';
 import app from './app.js';
 
@@ -21,6 +23,7 @@ const shutdown = async (signal, exitCode = 0) => {
   forceExitTimer.unref();
 
   try {
+    await closeSocketServer();
     if (server) {
       await new Promise((resolve) => server.close(resolve));
       logger.info('HTTP server closed');
@@ -58,7 +61,10 @@ const startServer = async () => {
       await seedDatabase();
     }
 
-    server = app.listen(env.port, () => {
+    const httpServer = http.createServer(app);
+    initSocketServer(httpServer);
+
+    server = httpServer.listen(env.port, () => {
       logger.info('HostelHub API listening', {
         port: env.port,
         env: env.nodeEnv,

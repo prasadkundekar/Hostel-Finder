@@ -79,6 +79,37 @@ export const clearRecentlyViewed = async (req, res, next) => {
   }
 };
 
+export const getSavedSearches = async (req, res, next) => {
+  try {
+    const savedSearches = await userService.listSavedSearches(req.user._id);
+    return sendSuccess(res, { data: { savedSearches } });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const saveSearch = async (req, res, next) => {
+  try {
+    const savedSearch = await userService.createSavedSearch(req.user._id, req.body);
+    return sendSuccess(res, {
+      statusCode: 201,
+      message: 'Search preferences saved',
+      data: { savedSearch },
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const deleteSavedSearch = async (req, res, next) => {
+  try {
+    await userService.deleteSavedSearch(req.user._id, req.params.id);
+    return sendSuccess(res, { message: 'Saved search deleted' });
+  } catch (error) {
+    return next(error);
+  }
+};
+
 export const getAllUsers = async (req, res, next) => {
   try {
     const result = await userService.adminGetAllUsers(req.query);

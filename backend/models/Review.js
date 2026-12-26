@@ -28,6 +28,15 @@ const reviewSchema = new mongoose.Schema(
       required: [true, 'Review comment is required'],
       maxlength: 1000,
     },
+    isVerifiedStay: {
+      type: Boolean,
+      default: false,
+    },
+    booking: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Booking',
+      default: null,
+    },
     ownerReply: {
       comment: {
         type: String,

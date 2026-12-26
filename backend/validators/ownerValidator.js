@@ -43,3 +43,7 @@ export const ownerReviewReplyValidator = [
     .withMessage('Reply must be between 2 and 600 characters'),
 ];
 
+export const deleteImageValidator = [
+  body('url').trim().notEmpty().withMessage('Image URL is required').isLength({ max: 1000 }),
+];
+

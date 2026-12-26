@@ -3,6 +3,7 @@ import Hostel from '../models/Hostel.js';
 import Booking from '../models/Booking.js';
 import Favorite from '../models/Favorite.js';
 import Notification from '../models/Notification.js';
+import SavedSearch from '../models/SavedSearch.js';
 import ApiError from '../utils/apiError.js';
 import { escapeRegex } from '../utils/regex.js';
 import { recordAdminAudit } from '../utils/adminAudit.js';
@@ -195,6 +196,48 @@ export const getRecentlyViewed = async (userId) => {
 
 export const clearRecentlyViewed = async (userId) => {
   await User.findByIdAndUpdate(userId, { $set: { recentlyViewed: [] } });
+};
+
+export const listSavedSearches = async (userId) => {
+  return SavedSearch.find({ user: userId }).sort('-createdAt').limit(20);
+};
+
+export const createSavedSearch = async (userId, { name, filters = {} }) => {
+  const count = await SavedSearch.countDocuments({ user: userId });
+  if (count >= 20) {
+    throw new ApiError(400, 'You can store at most 20 saved searches. Please remove one first.');
+  }
+
+  return SavedSearch.create({
+    user: userId,
+    name,
+    filters: {
+      search: filters.search || '',
+      city: filters.city || '',
+      locality: filters.locality || '',
+      type: filters.type || '',
+      roomType: filters.roomType || '',
+      ...(filters.minPrice !== undefined && filters.minPrice !== '' ? { minPrice: Number(filters.minPrice) } : {}),
+      ...(filters.maxPrice !== undefined && filters.maxPrice !== '' ? { maxPrice: Number(filters.maxPrice) } : {}),
+      ...(filters.rating !== undefined && filters.rating !== '' ? { rating: Number(filters.rating) } : {}),
+      amenities: Array.isArray(filters.amenities) ? filters.amenities.slice(0, 20) : [],
+      available: Boolean(filters.available),
+      ...(filters.lat !== undefined && filters.lat !== '' ? { lat: Number(filters.lat) } : {}),
+      ...(filters.lng !== undefined && filters.lng !== '' ? { lng: Number(filters.lng) } : {}),
+      ...(filters.radiusKm !== undefined && filters.radiusKm !== '' ? { radiusKm: Number(filters.radiusKm) } : {}),
+    },
+  });
+};
+
+export const deleteSavedSearch = async (userId, savedSearchId) => {
+  const saved = await SavedSearch.findById(savedSearchId);
+  if (!saved) {
+    throw new ApiError(404, 'Saved search not found');
+  }
+  if (saved.user.toString() !== userId.toString()) {
+    throw new ApiError(403, 'Not authorized to delete this saved search');
+  }
+  await SavedSearch.findByIdAndDelete(savedSearchId);
 };
 
 export const adminGetAllUsers = async ({ page = 1, limit = 20, role, ownerStatus, search }) => {

@@ -25,3 +25,24 @@ export const adminUsersQueryValidator = [
   query('search').optional({ values: 'falsy' }).trim().isLength({ max: 100 }).withMessage('Search query cannot exceed 100 characters'),
 ];
 
+export const saveSearchValidator = [
+  body('name')
+    .trim()
+    .isLength({ min: 2, max: 80 })
+    .withMessage('Saved search name must be between 2 and 80 characters'),
+  body('filters').isObject().withMessage('filters object is required'),
+  body('filters.search').optional({ values: 'falsy' }).trim().isLength({ max: 100 }),
+  body('filters.city').optional({ values: 'falsy' }).trim().isLength({ max: 100 }),
+  body('filters.locality').optional({ values: 'falsy' }).trim().isLength({ max: 100 }),
+  body('filters.type').optional({ values: 'falsy' }).isIn(['boys', 'girls', 'coed']),
+  body('filters.roomType').optional({ values: 'falsy' }).isIn(['single', 'double', 'triple', 'dormitory']),
+  body('filters.minPrice').optional({ values: 'falsy' }).isFloat({ min: 0, max: 1000000 }).toFloat(),
+  body('filters.maxPrice').optional({ values: 'falsy' }).isFloat({ min: 0, max: 1000000 }).toFloat(),
+  body('filters.rating').optional({ values: 'falsy' }).isFloat({ min: 0, max: 5 }).toFloat(),
+  body('filters.available').optional().isBoolean().toBoolean(),
+  body('filters.amenities').optional().isArray({ max: 20 }),
+  body('filters.lat').optional({ values: 'falsy' }).isFloat({ min: -90, max: 90 }).toFloat(),
+  body('filters.lng').optional({ values: 'falsy' }).isFloat({ min: -180, max: 180 }).toFloat(),
+  body('filters.radiusKm').optional({ values: 'falsy' }).isFloat({ min: 0.5, max: 200 }).toFloat(),
+];
+

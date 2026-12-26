@@ -1,4 +1,6 @@
 import { useState, useEffect } from 'react';
+import { io } from 'socket.io-client';
+import toast from 'react-hot-toast';
 import { authService } from '../services';
 import { registerSessionHandlers, refreshAccessToken, setAccessToken, getAccessToken } from '../services/api';
 import { AuthContext } from './useAuth';
@@ -44,6 +46,33 @@ export const AuthProvider = ({ children }) => {
       registerSessionHandlers({});
     };
   }, []);
+
+  // Connect authenticated Socket.IO client for real-time notifications
+  useEffect(() => {
+    if (!user || !token) return;
+
+    const socket = io('/', {
+      path: '/socket.io',
+      auth: { token },
+      transports: ['websocket', 'polling'],
+      withCredentials: true,
+    });
+
+    socket.on('notification:new', (notification) => {
+      window.dispatchEvent(new CustomEvent('hh:notification', { detail: notification }));
+      if (notification?.title) {
+        toast(notification.title, { icon: '🔔' });
+      }
+    });
+
+    socket.on('notification:synced', (payload) => {
+      window.dispatchEvent(new CustomEvent('hh:notification-synced', { detail: payload }));
+    });
+
+    return () => {
+      socket.disconnect();
+    };
+  }, [user, token]);
 
   const login = async (email, password) => {
     const { data } = await authService.login(email, password);

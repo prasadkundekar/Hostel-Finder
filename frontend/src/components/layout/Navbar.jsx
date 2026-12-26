@@ -83,6 +83,22 @@ const Navbar = () => {
     };
   }, [user, location.pathname]);
 
+  useEffect(() => {
+    if (!user) return;
+    const onNew = () => setUnreadCount((c) => c + 1);
+    const onSynced = (e) => {
+      if (typeof e.detail?.unreadCount === 'number') {
+        setUnreadCount(e.detail.unreadCount);
+      }
+    };
+    window.addEventListener('hh:notification', onNew);
+    window.addEventListener('hh:notification-synced', onSynced);
+    return () => {
+      window.removeEventListener('hh:notification', onNew);
+      window.removeEventListener('hh:notification-synced', onSynced);
+    };
+  }, [user]);
+
   const handleLogout = async () => {
     await logout();
     setProfileOpen(false);

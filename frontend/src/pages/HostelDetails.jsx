@@ -418,7 +418,7 @@ const HostelDetails = () => {
                   className="mb-6 p-4 rounded-xl bg-surface-50 dark:bg-surface-800/60 border border-surface-200 dark:border-surface-700 space-y-3"
                 >
                   <Alert variant="info">
-                    Reviews are enabled for students with a confirmed or completed booking at this hostel.
+                    Verified reviews are enabled for students with an eligible completed stay at this hostel.
                   </Alert>
 
                   <div className="flex items-center gap-2">
@@ -476,9 +476,17 @@ const HostelDetails = () => {
                         {r.user?.name?.charAt(0).toUpperCase() || 'U'}
                       </div>
                       <div>
-                        <p className="font-semibold text-sm text-surface-900 dark:text-white">
-                          {r.user?.name}
-                        </p>
+                        <div className="flex items-center gap-2">
+                          <p className="font-semibold text-sm text-surface-900 dark:text-white">
+                            {r.user?.name}
+                          </p>
+                          {r.isVerifiedStay && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300 text-[11px] font-semibold">
+                              <HiOutlineShieldCheck className="w-3 h-3" />
+                              Verified Stay
+                            </span>
+                          )}
+                        </div>
                         <p className="text-xs text-surface-500">
                           {new Date(r.createdAt).toLocaleDateString()}
                         </p>

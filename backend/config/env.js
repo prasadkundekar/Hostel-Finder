@@ -118,6 +118,11 @@ const validateEnv = () => {
       ? false
       : parseBoolean(process.env.ALLOW_PAYMENT_SIMULATION, true);
 
+  const cloudinaryCloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim() || '';
+  const cloudinaryApiKey = process.env.CLOUDINARY_API_KEY?.trim() || '';
+  const cloudinaryApiSecret = process.env.CLOUDINARY_API_SECRET?.trim() || '';
+  const cloudinaryFolder = process.env.CLOUDINARY_FOLDER?.trim() || 'hostelhub/hostels';
+
   return Object.freeze({
     nodeEnv,
     isProduction: nodeEnv === 'production',
@@ -149,6 +154,13 @@ const validateEnv = () => {
       keySecret: razorpayKeySecret,
       webhookSecret: razorpayWebhookSecret,
       allowSimulation: allowPaymentSimulation,
+    }),
+    cloudinary: Object.freeze({
+      enabled: Boolean(cloudinaryCloudName && cloudinaryApiKey && cloudinaryApiSecret),
+      cloudName: cloudinaryCloudName,
+      apiKey: cloudinaryApiKey,
+      apiSecret: cloudinaryApiSecret,
+      folder: cloudinaryFolder,
     }),
   });
 };

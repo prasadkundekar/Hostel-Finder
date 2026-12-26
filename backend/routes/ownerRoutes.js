@@ -4,6 +4,7 @@ import {
   getMyHostels,
   updateAvailability,
   uploadImages,
+  deleteUploadedImage,
   getMyBookings,
   getMyReviews,
   replyToReview,
@@ -18,6 +19,7 @@ import {
   ownerReviewsQueryValidator,
   updateAvailabilityValidator,
   ownerReviewReplyValidator,
+  deleteImageValidator,
 } from '../validators/ownerValidator.js';
 
 const router = express.Router();
@@ -34,6 +36,7 @@ router.patch(
   updateAvailability
 );
 router.post('/uploads', uploadHostelImages, uploadImages);
+router.delete('/uploads', deleteImageValidator, validate, deleteUploadedImage);
 router.get('/bookings', ownerBookingsQueryValidator, validate, getMyBookings);
 router.get('/reviews', ownerReviewsQueryValidator, validate, getMyReviews);
 router.post(

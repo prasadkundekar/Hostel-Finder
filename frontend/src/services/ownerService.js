@@ -11,6 +11,7 @@ export const ownerService = {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
   },
+  deleteImage: (url) => api.delete('/owner/uploads', { data: { url } }),
   getBookings: (params) => api.get('/owner/bookings', { params }),
   getReviews: (params) => api.get('/owner/reviews', { params }),
   replyToReview: (reviewId, comment) => api.post(`/owner/reviews/${reviewId}/reply`, { comment }),

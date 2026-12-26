@@ -10,6 +10,9 @@ export const userService = {
   addRecentlyViewed: (hostelId) => api.post(`/users/recently-viewed/${hostelId}`),
   getRecentlyViewed: () => api.get('/users/recently-viewed'),
   clearRecentlyViewed: () => api.delete('/users/recently-viewed'),
+  getSavedSearches: () => api.get('/users/saved-searches'),
+  saveSearch: (data) => api.post('/users/saved-searches', data),
+  deleteSavedSearch: (id) => api.delete(`/users/saved-searches/${id}`),
 
   // Admin user & owner application management
   getAll: (params) => api.get('/users', { params }),

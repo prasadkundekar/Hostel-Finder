@@ -4,6 +4,7 @@ import Review from '../models/Review.js';
 import Notification from '../models/Notification.js';
 import ApiError from '../utils/apiError.js';
 import { escapeRegex } from '../utils/regex.js';
+import { invalidateCache } from '../utils/cache.js';
 
 const getOwnedHostelScope = async (user, requestedHostelId = null) => {
   const hostels = await Hostel.find({ owner: user._id }).select(
@@ -72,6 +73,7 @@ export const updateHostelAvailability = async (user, hostelId, { roomTypes, tota
   }
 
   await hostel.save();
+  invalidateCache('hostels:');
   return hostel;
 };
 

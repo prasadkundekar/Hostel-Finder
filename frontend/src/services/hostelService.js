@@ -4,6 +4,7 @@ export const hostelService = {
   // Browsing
   getAll: (params) => api.get('/hostels', { params }),
   getNearby: (params) => api.get('/hostels/nearby', { params }),
+  getRecommendations: (params) => api.get('/hostels/recommendations', { params }),
   getFeatured: () => api.get('/hostels/featured'),
   getTrending: () => api.get('/hostels/trending'),
   search: (params) => api.get('/hostels', { params }),

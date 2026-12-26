@@ -8,6 +8,7 @@ import AdminAuditLog from '../models/AdminAuditLog.js';
 import ApiError from '../utils/apiError.js';
 import { escapeRegex } from '../utils/regex.js';
 import { recordAdminAudit } from '../utils/adminAudit.js';
+import { invalidateCache } from '../utils/cache.js';
 
 export const getPlatformAnalytics = async () => {
   const sixMonthsAgo = new Date();
@@ -186,6 +187,7 @@ export const moderateHostel = async (adminUser, hostelId, { status, isVerified, 
   if (typeof isVerified === 'boolean') hostel.isVerified = isVerified;
   if (typeof isFeatured === 'boolean') hostel.isFeatured = isFeatured;
   await hostel.save();
+  invalidateCache('hostels:');
 
   if (status !== undefined && status !== previousStatus && hostel.owner) {
     await Notification.create({

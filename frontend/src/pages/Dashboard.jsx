@@ -11,9 +11,19 @@ import {
   HiOutlineShieldCheck,
   HiOutlineCheck,
   HiOutlineOfficeBuilding,
+  HiOutlineBookmark,
+  HiOutlineSparkles,
+  HiOutlineTrash,
 } from 'react-icons/hi';
 import { useAuth } from '../hooks/useAuth';
-import { authService, bookingService, favoriteService, notificationService, userService } from '../services';
+import {
+  authService,
+  bookingService,
+  favoriteService,
+  notificationService,
+  userService,
+  hostelService,
+} from '../services';
 import { Card, Badge, EmptyState, Alert, Button } from '../components/common';
 import { resolveHostelImage, handleImageError } from '../utils/media';
 import toast from 'react-hot-toast';
@@ -32,12 +42,34 @@ const statusVariants = {
   completed: 'info',
 };
 
+const buildSavedSearchUrl = (filters = {}) => {
+  const sp = new URLSearchParams();
+  if (filters.search) sp.set('q', filters.search);
+  if (filters.city) sp.set('city', filters.city);
+  if (filters.locality) sp.set('locality', filters.locality);
+  if (filters.type) sp.set('type', filters.type);
+  if (filters.roomType) sp.set('roomType', filters.roomType);
+  if (filters.minPrice) sp.set('minPrice', String(filters.minPrice));
+  if (filters.maxPrice) sp.set('maxPrice', String(filters.maxPrice));
+  if (filters.rating) sp.set('rating', String(filters.rating));
+  if (filters.amenities?.length) sp.set('amenities', filters.amenities.join(','));
+  if (filters.available) sp.set('available', 'true');
+  if (filters.lat && filters.lng) {
+    sp.set('lat', String(filters.lat));
+    sp.set('lng', String(filters.lng));
+    if (filters.radiusKm) sp.set('radiusKm', String(filters.radiusKm));
+  }
+  return `/search?${sp.toString()}`;
+};
+
 const Dashboard = () => {
   const { user } = useAuth();
   const [bookings, setBookings] = useState([]);
   const [favorites, setFavorites] = useState([]);
   const [notifications, setNotifications] = useState([]);
   const [recentlyViewed, setRecentlyViewed] = useState([]);
+  const [savedSearches, setSavedSearches] = useState([]);
+  const [recommendations, setRecommendations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [resendingVerify, setResendingVerify] = useState(false);
 
@@ -48,13 +80,17 @@ const Dashboard = () => {
       favoriteService.getMy(),
       notificationService.getMy(),
       userService.getRecentlyViewed(),
+      userService.getSavedSearches(),
+      hostelService.getRecommendations({ limit: 3 }),
     ])
-      .then(([bRes, fRes, nRes, rvRes]) => {
+      .then(([bRes, fRes, nRes, rvRes, ssRes, recRes]) => {
         if (!active) return;
         setBookings(bRes.data.bookings || []);
         setFavorites(fRes.data.favorites || []);
         setNotifications(nRes.data.notifications || []);
         setRecentlyViewed(rvRes.data.recentlyViewed || []);
+        setSavedSearches(ssRes.data.savedSearches || []);
+        setRecommendations(recRes.data.recommendations || []);
       })
       .catch(console.error)
       .finally(() => {
@@ -64,6 +100,38 @@ const Dashboard = () => {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    const onRealtimeNotification = (event) => {
+      const incoming = event.detail;
+      if (!incoming?._id) return;
+      setNotifications((prev) =>
+        prev.some((n) => n._id === incoming._id) ? prev : [incoming, ...prev]
+      );
+    };
+    window.addEventListener('hh:notification', onRealtimeNotification);
+    return () => window.removeEventListener('hh:notification', onRealtimeNotification);
+  }, []);
+
+  const handleDeleteSavedSearch = async (id) => {
+    try {
+      await userService.deleteSavedSearch(id);
+      setSavedSearches((prev) => prev.filter((s) => s._id !== id));
+      toast.success('Saved search removed');
+    } catch {
+      toast.error('Failed to remove saved search');
+    }
+  };
+
+  const handleClearRecentlyViewed = async () => {
+    try {
+      await userService.clearRecentlyViewed();
+      setRecentlyViewed([]);
+      toast.success('Recently viewed history cleared');
+    } catch {
+      toast.error('Failed to clear history');
+    }
+  };
 
   const handleMarkRead = async (id) => {
     try {
@@ -280,6 +348,53 @@ const Dashboard = () => {
                 ))}
               </div>
             )}
+
+            {/* Rule-Based Personalized Recommendations */}
+            {recommendations.length > 0 && (
+              <div className="pt-4 space-y-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="font-display text-lg font-bold text-surface-900 dark:text-white flex items-center gap-2">
+                    <HiOutlineSparkles className="w-5 h-5 text-primary-600" />
+                    Recommended For You
+                  </h2>
+                  <Link
+                    to="/search"
+                    className="text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline inline-flex items-center gap-1"
+                  >
+                    Explore all <HiOutlineArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  {recommendations.map((h) => (
+                    <Card key={h._id} padding="p-4" hover className="flex flex-col">
+                      <img
+                        src={resolveHostelImage(h.images?.[0])}
+                        alt={h.name}
+                        onError={handleImageError}
+                        className="w-full h-28 rounded-xl object-cover mb-3"
+                      />
+                      <div className="flex items-start justify-between gap-2 mb-1">
+                        <Link
+                          to={`/hostel/${h._id}`}
+                          className="font-semibold text-sm text-surface-900 dark:text-white hover:text-primary-600 line-clamp-1"
+                        >
+                          {h.name}
+                        </Link>
+                        <Badge variant="primary" size="sm">
+                          {h.recommendationScore}% match
+                        </Badge>
+                      </div>
+                      <p className="text-xs text-surface-500 mb-2">{h.address?.city}</p>
+                      <div className="space-y-1 text-[11px] text-surface-600 dark:text-surface-300 mt-auto">
+                        {(h.matchReasons || []).slice(0, 2).map((reason) => (
+                          <p key={reason} className="truncate">• {reason}</p>
+                        ))}
+                      </div>
+                    </Card>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Right Sidebar */}
@@ -362,12 +477,66 @@ const Dashboard = () => {
               </div>
             </Card>
 
+            {/* Saved Searches */}
+            <Card padding="p-5">
+              <div className="flex items-center justify-between mb-3">
+                <h2 className="font-display font-bold text-base text-surface-900 dark:text-white flex items-center gap-1.5">
+                  <HiOutlineBookmark className="w-4 h-4 text-primary-600" />
+                  Saved Searches
+                </h2>
+                <Link
+                  to="/search"
+                  className="text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline"
+                >
+                  New
+                </Link>
+              </div>
+              {savedSearches.length > 0 ? (
+                <div className="space-y-2">
+                  {savedSearches.slice(0, 5).map((ss) => (
+                    <div
+                      key={ss._id}
+                      className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-surface-50 dark:bg-surface-800/60 border border-surface-200/70 dark:border-surface-800"
+                    >
+                      <Link
+                        to={buildSavedSearchUrl(ss.filters)}
+                        className="text-xs font-semibold text-surface-900 dark:text-white hover:text-primary-600 truncate flex-1"
+                      >
+                        {ss.name}
+                      </Link>
+                      <button
+                        type="button"
+                        aria-label={`Delete saved search ${ss.name}`}
+                        onClick={() => handleDeleteSavedSearch(ss._id)}
+                        className="p-1 text-surface-400 hover:text-red-600 shrink-0"
+                      >
+                        <HiOutlineTrash className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-surface-500 text-center py-3">
+                  Save filters on Explore Hostels for 1-click access.
+                </p>
+              )}
+            </Card>
+
             {/* Recently Viewed */}
             {recentlyViewed.length > 0 && (
               <Card padding="p-5">
-                <h2 className="font-display font-bold text-base text-surface-900 dark:text-white mb-3">
-                  Recently Viewed
-                </h2>
+                <div className="flex items-center justify-between mb-3">
+                  <h2 className="font-display font-bold text-base text-surface-900 dark:text-white">
+                    Recently Viewed
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={handleClearRecentlyViewed}
+                    className="text-xs font-semibold text-surface-500 hover:text-red-600"
+                  >
+                    Clear
+                  </button>
+                </div>
                 <div className="space-y-2">
                   {recentlyViewed.slice(0, 4).map((rv) => (
                     <Link

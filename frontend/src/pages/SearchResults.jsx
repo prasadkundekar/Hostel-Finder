@@ -10,13 +10,14 @@ import {
   HiOutlineViewGrid,
   HiOutlineMap,
   HiOutlineViewBoards,
+  HiOutlineBookmark,
 } from 'react-icons/hi';
-import { hostelService, favoriteService } from '../services';
+import { hostelService, favoriteService, userService } from '../services';
 import { useAuth } from '../hooks/useAuth';
 import { useDebounce } from '../hooks/useDebounce';
 import HostelCard from '../components/hostel/HostelCard';
 import HostelMap from '../components/hostel/HostelMap';
-import { CardSkeleton, EmptyState, Pagination, Alert, Button } from '../components/common';
+import { CardSkeleton, EmptyState, Pagination, Alert, Button, Modal, Input } from '../components/common';
 import { getAmenityMeta } from '../utils/amenities';
 import { useCompareIds, clearCompareIds } from '../utils/compareStorage';
 import toast from 'react-hot-toast';
@@ -107,6 +108,9 @@ const SearchResults = () => {
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   const [showFilters, setShowFilters] = useState(false);
+  const [saveModalOpen, setSaveModalOpen] = useState(false);
+  const [saveSearchName, setSaveSearchName] = useState('');
+  const [savingSearch, setSavingSearch] = useState(false);
 
   const syncUrlParams = useCallback(
     (next) => {
@@ -291,6 +295,43 @@ const SearchResults = () => {
     setSearchInput('');
     setShowFilters(false);
     applyAndFetch(reset);
+  };
+
+  const handleSaveSearch = async (e) => {
+    e.preventDefault();
+    if (!saveSearchName.trim()) return;
+    setSavingSearch(true);
+    try {
+      await userService.saveSearch({
+        name: saveSearchName.trim(),
+        filters: {
+          search: urlFilters.search,
+          city: urlFilters.city,
+          locality: urlFilters.locality,
+          type: urlFilters.type,
+          roomType: urlFilters.roomType,
+          minPrice: urlFilters.minPrice || undefined,
+          maxPrice: urlFilters.maxPrice || undefined,
+          rating: urlFilters.rating || undefined,
+          amenities: urlFilters.amenities,
+          available: urlFilters.available,
+          ...(hasGeo
+            ? {
+                lat: Number(urlFilters.lat),
+                lng: Number(urlFilters.lng),
+                radiusKm: Number(urlFilters.radiusKm || 10),
+              }
+            : {}),
+        },
+      });
+      toast.success('Search preferences saved to your dashboard');
+      setSaveModalOpen(false);
+      setSaveSearchName('');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Unable to save search');
+    } finally {
+      setSavingSearch(false);
+    }
   };
 
   const hasGeo = Boolean(urlFilters.lat && urlFilters.lng);
@@ -800,10 +841,26 @@ const SearchResults = () => {
         )}
 
         {/* Results Meta */}
-        <div className="flex items-center justify-between mb-5">
+        <div className="flex items-center justify-between gap-3 mb-5">
           <p className="text-sm text-surface-600 dark:text-surface-400">
             {loading ? 'Loading hostels...' : `${total} ${total === 1 ? 'hostel' : 'hostels'} found`}
           </p>
+          {user && (activeFilterCount > 0 || urlFilters.search) && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setSaveSearchName(
+                  urlFilters.city || urlFilters.locality || urlFilters.search || 'My Hostel Search'
+                );
+                setSaveModalOpen(true);
+              }}
+            >
+              <HiOutlineBookmark className="w-4 h-4" />
+              Save Search
+            </Button>
+          )}
         </div>
 
         {/* Results Area */}
@@ -901,6 +958,38 @@ const SearchResults = () => {
           </div>
         </div>
       )}
+
+      <Modal
+        isOpen={saveModalOpen}
+        onClose={() => !savingSearch && setSaveModalOpen(false)}
+        title="Save Search Preferences"
+        size="sm"
+      >
+        <form onSubmit={handleSaveSearch} className="space-y-4">
+          <Input
+            label="Search Label"
+            required
+            minLength={2}
+            maxLength={80}
+            value={saveSearchName}
+            onChange={(e) => setSaveSearchName(e.target.value)}
+            placeholder="e.g. Pune Boys WiFi Under 8k"
+          />
+          <div className="flex justify-end gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setSaveModalOpen(false)}
+              disabled={savingSearch}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" isLoading={savingSearch}>
+              Save Preferences
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 };

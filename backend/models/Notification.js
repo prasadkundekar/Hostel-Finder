@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { emitUserNotification } from '../utils/socket.js';
 
 const notificationSchema = new mongoose.Schema(
   {
@@ -35,6 +36,10 @@ const notificationSchema = new mongoose.Schema(
 );
 
 notificationSchema.index({ user: 1, read: 1, createdAt: -1 });
+
+notificationSchema.post('save', function (doc) {
+  emitUserNotification(doc.user, doc.toObject());
+});
 
 const Notification = mongoose.model('Notification', notificationSchema);
 export default Notification;

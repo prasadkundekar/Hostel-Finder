@@ -1,4 +1,6 @@
 import * as ownerService from '../services/ownerService.js';
+import * as storageService from '../services/storageService.js';
+import Hostel from '../models/Hostel.js';
 import { sendSuccess } from '../utils/apiResponse.js';
 import ApiError from '../utils/apiError.js';
 
@@ -32,16 +34,35 @@ export const updateAvailability = async (req, res, next) => {
   }
 };
 
-export const uploadImages = (req, res, next) => {
+export const uploadImages = async (req, res, next) => {
   try {
-    if (!req.files || req.files.length === 0) {
-      throw new ApiError(400, 'Please select at least one image to upload');
-    }
-    const images = req.files.map((file) => `/uploads/hostels/${file.filename}`);
+    const stored = await storageService.storeHostelImages(req.files);
+    const images = stored.map((item) => item.url);
     return sendSuccess(res, {
       statusCode: 201,
       message: `${images.length} image(s) uploaded successfully`,
-      data: { images },
+      data: { images, files: stored },
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const deleteUploadedImage = async (req, res, next) => {
+  try {
+    const { url } = req.body;
+    const ownerConflict = await Hostel.findOne({
+      images: url,
+      ...(req.user.role === 'admin' ? {} : { owner: { $ne: req.user._id } }),
+    });
+    if (ownerConflict) {
+      throw new ApiError(403, 'Not authorized to delete an image attached to another property');
+    }
+
+    const deleted = await storageService.deleteStoredImage({ url });
+    return sendSuccess(res, {
+      message: deleted ? 'Image deleted' : 'Image already removed',
+      data: { deleted },
     });
   } catch (error) {
     return next(error);

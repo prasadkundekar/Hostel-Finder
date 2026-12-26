@@ -37,6 +37,15 @@ export const getTrendingHostels = async (req, res, next) => {
   }
 };
 
+export const getRecommendations = async (req, res, next) => {
+  try {
+    const result = await hostelService.getRecommendedHostels(req.user, req.query);
+    return sendSuccess(res, { data: result });
+  } catch (error) {
+    return next(error);
+  }
+};
+
 export const getHostel = async (req, res, next) => {
   try {
     const hostel = await hostelService.getHostelById(req.params.id);

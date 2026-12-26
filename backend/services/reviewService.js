@@ -2,6 +2,7 @@ import Review from '../models/Review.js';
 import Hostel from '../models/Hostel.js';
 import Booking from '../models/Booking.js';
 import ApiError from '../utils/apiError.js';
+import { invalidateCache } from '../utils/cache.js';
 
 export const createReview = async (user, hostelId, { rating, title, comment }) => {
   const hostel = await Hostel.findById(hostelId);
@@ -16,13 +17,17 @@ export const createReview = async (user, hostelId, { rating, title, comment }) =
     throw new ApiError(403, 'Property owners cannot review their own hostel');
   }
 
-  const eligibleBooking = await Booking.exists({
+  const completedStay = await Booking.findOne({
     user: user._id,
     hostel: hostelId,
-    status: { $in: ['confirmed', 'completed'] },
-  });
-  if (!eligibleBooking) {
-    throw new ApiError(403, 'Only students with a confirmed or completed booking at this hostel can leave a review');
+    status: 'completed',
+  }).select('_id');
+
+  if (!completedStay) {
+    throw new ApiError(
+      403,
+      'Verified reviews are only allowed after an eligible completed stay at this hostel'
+    );
   }
 
   const existingReview = await Review.findOne({ user: user._id, hostel: hostelId });
@@ -36,7 +41,11 @@ export const createReview = async (user, hostelId, { rating, title, comment }) =
     rating,
     title,
     comment,
+    isVerifiedStay: true,
+    booking: completedStay._id,
   });
+
+  invalidateCache('hostels:');
 
   return Review.findById(review._id).populate('user', 'name avatar');
 };
@@ -95,5 +104,6 @@ export const deleteReview = async (user, reviewId) => {
   }
 
   await Review.findByIdAndDelete(reviewId);
+  invalidateCache('hostels:');
 };
 

@@ -4,6 +4,7 @@ import {
   getNearbyHostels,
   getFeaturedHostels,
   getTrendingHostels,
+  getRecommendations,
   getHostel,
   createHostel,
   updateHostel,
@@ -11,12 +12,13 @@ import {
   adminGetAllHostels,
   updateHostelStatus,
 } from '../controllers/hostelController.js';
-import protect from '../middleware/auth.js';
+import protect, { optionalProtect } from '../middleware/auth.js';
 import { authorize, requireApprovedOwner } from '../middleware/authorize.js';
 import validate, { validateObjectId } from '../middleware/validate.js';
 import {
   listHostelsValidator,
   nearbyHostelsValidator,
+  recommendationsValidator,
   adminHostelsQueryValidator,
   createHostelValidator,
   updateHostelValidator,
@@ -28,6 +30,7 @@ const router = express.Router();
 // Public routes
 router.get('/', listHostelsValidator, validate, getHostels);
 router.get('/nearby', nearbyHostelsValidator, validate, getNearbyHostels);
+router.get('/recommendations', optionalProtect, recommendationsValidator, validate, getRecommendations);
 router.get('/featured', getFeaturedHostels);
 router.get('/trending', getTrendingHostels);
 

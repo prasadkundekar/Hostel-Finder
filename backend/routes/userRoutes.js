@@ -8,6 +8,9 @@ import {
   addRecentlyViewed,
   getRecentlyViewed,
   clearRecentlyViewed,
+  getSavedSearches,
+  saveSearch,
+  deleteSavedSearch,
   getAllUsers,
   deleteUser,
 } from '../controllers/userController.js';
@@ -19,6 +22,7 @@ import {
   applyOwnerValidator,
   reviewOwnerApplicationValidator,
   adminUsersQueryValidator,
+  saveSearchValidator,
 } from '../validators/userValidator.js';
 
 const router = express.Router();
@@ -30,6 +34,10 @@ router.post('/apply-owner', protect, applyOwnerValidator, validate, applyForOwne
 router.post('/recently-viewed/:hostelId', protect, validateObjectId('hostelId'), addRecentlyViewed);
 router.get('/recently-viewed', protect, getRecentlyViewed);
 router.delete('/recently-viewed', protect, clearRecentlyViewed);
+
+router.get('/saved-searches', protect, getSavedSearches);
+router.post('/saved-searches', protect, saveSearchValidator, validate, saveSearch);
+router.delete('/saved-searches/:id', protect, validateObjectId('id'), deleteSavedSearch);
 
 // Admin routes
 router.get('/owner-applications', protect, authorize('admin'), adminUsersQueryValidator, validate, getOwnerApplications);
