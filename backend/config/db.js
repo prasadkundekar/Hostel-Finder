@@ -1,5 +1,4 @@
 import mongoose from 'mongoose';
-import { MongoMemoryServer } from 'mongodb-memory-server';
 import env from './env.js';
 import logger from '../utils/logger.js';
 
@@ -17,6 +16,7 @@ const connectDB = async () => {
       }
 
       logger.warn('Primary MongoDB unavailable; starting in-memory MongoDB for development');
+      const { MongoMemoryServer } = await import('mongodb-memory-server');
       mongoServer = await MongoMemoryServer.create();
       const memUri = mongoServer.getUri();
       const conn = await mongoose.connect(memUri);
