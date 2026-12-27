@@ -4,25 +4,31 @@ import tailwindcss from '@tailwindcss/vite';
 
 const apiProxyTarget = process.env.VITE_API_PROXY_TARGET || 'http://localhost:5000';
 
+const proxyConfig = {
+  '/api': {
+    target: apiProxyTarget,
+    changeOrigin: true,
+  },
+  '/uploads': {
+    target: apiProxyTarget,
+    changeOrigin: true,
+  },
+  '/socket.io': {
+    target: apiProxyTarget,
+    ws: true,
+    changeOrigin: true,
+  },
+};
+
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     port: 5173,
-    proxy: {
-      '/api': {
-        target: apiProxyTarget,
-        changeOrigin: true,
-      },
-      '/uploads': {
-        target: apiProxyTarget,
-        changeOrigin: true,
-      },
-      '/socket.io': {
-        target: apiProxyTarget,
-        ws: true,
-        changeOrigin: true,
-      },
-    },
+    proxy: proxyConfig,
+  },
+  preview: {
+    port: 4173,
+    proxy: proxyConfig,
   },
   build: {
     rolldownOptions: {

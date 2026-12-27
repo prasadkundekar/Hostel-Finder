@@ -22,6 +22,7 @@ export default defineConfig({
   retries: 0,
   use: {
     baseURL: 'http://localhost:4173',
+    actionTimeout: 15000,
     trace: 'retain-on-failure',
     ...(hasEdge ? { channel: 'msedge' } : {}),
   },
@@ -52,11 +53,11 @@ export default defineConfig({
       },
     },
     {
-      command: 'npx vite --port 4173 --strictPort',
+      command: 'npm run build && npx vite preview --port 4173 --strictPort',
       cwd: '.',
       url: 'http://localhost:4173',
       reuseExistingServer: false,
-      timeout: 60000,
+      timeout: 120000,
       env: {
         ...process.env,
         VITE_API_PROXY_TARGET: 'http://127.0.0.1:5055',
