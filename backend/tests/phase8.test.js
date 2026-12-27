@@ -3,7 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import request from 'supertest';
-import { io as ioClient } from '../../frontend/node_modules/socket.io-client/build/esm/index.js';
+import { io as ioClient } from 'socket.io-client';
 
 process.env.NODE_ENV = 'test';
 process.env.ALLOW_IN_MEMORY_DB = 'true';
